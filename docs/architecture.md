@@ -22,7 +22,7 @@ flowchart LR
     Worker -->|console or boto3 SES| Email[Email Provider / AWS SES]
 ```
 
-Notification workers are independent processes and are never started automatically inside Django's web server. Docker Compose, Kubernetes, CI/CD, GitOps, and observability remain future phases.
+Notification workers are independent processes and are never started automatically inside Django's web server. In Phase 7, the entire stack (PostgreSQL, Redis, Kafka KRaft, one-shot migrations and topic init, Gunicorn API, outbox relay, notification worker, and Nginx React frontend) runs locally via root [compose.yaml](../compose.yaml). See [docker.md](docker.md) for container networking, volumes, health checks, and troubleshooting. Kubernetes, Helm, CI/CD, GitOps, and observability remain future phases.
 
 ## Notification lifecycle
 

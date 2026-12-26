@@ -7,3 +7,4 @@ python-dotenv==1.2.5
 redis==6.4.0
 kafka-python==3.0.13
 boto3==1.45.8
+gunicorn==27.0.1

@@ -1,0 +1,240 @@
+x-backend-env: &backend-env
+  DJANGO_SETTINGS_MODULE: config.settings.development
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-eventflow-local-compose-secret-change-me}
+  DJANGO_DEBUG: ${DJANGO_DEBUG:-false}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
+  DATABASE_NAME: ${POSTGRES_DB:-eventflow}
+  DATABASE_USER: ${POSTGRES_USER:-eventflow}
+  DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-eventflow_local_pw}
+  DATABASE_HOST: postgres
+  DATABASE_PORT: "5432"
+  REDIS_URL: redis://redis:6379/0
+  REDIS_SOCKET_CONNECT_TIMEOUT: ${REDIS_SOCKET_CONNECT_TIMEOUT:-0.5}
+  REDIS_SOCKET_TIMEOUT: ${REDIS_SOCKET_TIMEOUT:-0.5}
+  REDIS_MAX_CONNECTIONS: ${REDIS_MAX_CONNECTIONS:-50}
+  NOTIFICATION_SUMMARY_CACHE_TTL: ${NOTIFICATION_SUMMARY_CACHE_TTL:-30}
+  NOTIFICATION_RATE_LIMIT: ${NOTIFICATION_RATE_LIMIT:-60}
+  NOTIFICATION_RATE_WINDOW_SECONDS: ${NOTIFICATION_RATE_WINDOW_SECONDS:-60}
+  # Inside Docker Compose, Kafka is reachable at kafka:9092 (not localhost:9092).
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-notification.events}
+  KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-eventflow-notification-workers}
+  KAFKA_CLIENT_ID: ${KAFKA_CLIENT_ID:-eventflow-backend}
+  KAFKA_REQUEST_TIMEOUT_MS: ${KAFKA_REQUEST_TIMEOUT_MS:-10000}
+  KAFKA_DELIVERY_TIMEOUT_SECONDS: ${KAFKA_DELIVERY_TIMEOUT_SECONDS:-15}
+  KAFKA_CONSUMER_POLL_TIMEOUT_MS: ${KAFKA_CONSUMER_POLL_TIMEOUT_MS:-1000}
+  KAFKA_BOOTSTRAP_TIMEOUT_MS: ${KAFKA_BOOTSTRAP_TIMEOUT_MS:-5000}
+  OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-25}
+  OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
+  OUTBOX_MAX_ATTEMPTS: ${OUTBOX_MAX_ATTEMPTS:-5}
+  OUTBOX_BACKOFF_BASE_SECONDS: ${OUTBOX_BACKOFF_BASE_SECONDS:-2.0}
+  OUTBOX_BACKOFF_MAX_SECONDS: ${OUTBOX_BACKOFF_MAX_SECONDS:-60.0}
+  OUTBOX_BACKOFF_JITTER_SECONDS: ${OUTBOX_BACKOFF_JITTER_SECONDS:-0.5}
+  OUTBOX_LOCK_TIMEOUT_SECONDS: ${OUTBOX_LOCK_TIMEOUT_SECONDS:-60.0}
+  EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+  AWS_REGION: ${AWS_REGION:-ap-south-1}
+  SES_FROM_EMAIL: ${SES_FROM_EMAIL:-no-reply@example.test}
+  NOTIFICATION_MAX_ATTEMPTS: ${NOTIFICATION_MAX_ATTEMPTS:-5}
+  NOTIFICATION_RETRY_BASE_SECONDS: ${NOTIFICATION_RETRY_BASE_SECONDS:-2.0}
+  NOTIFICATION_RETRY_MAX_SECONDS: ${NOTIFICATION_RETRY_MAX_SECONDS:-60.0}
+  NOTIFICATION_RETRY_JITTER_SECONDS: ${NOTIFICATION_RETRY_JITTER_SECONDS:-0.5}
+  NOTIFICATION_DELIVERY_LOCK_TIMEOUT_SECONDS: ${NOTIFICATION_DELIVERY_LOCK_TIMEOUT_SECONDS:-60.0}
+  NOTIFICATION_RETRY_BATCH_SIZE: ${NOTIFICATION_RETRY_BATCH_SIZE:-25}
+  NOTIFICATION_RETRY_POLL_INTERVAL_SECONDS: ${NOTIFICATION_RETRY_POLL_INTERVAL_SECONDS:-1.0}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-eventflow}
+      POSTGRES_USER: ${POSTGRES_USER:-eventflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-eventflow_local_pw}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - eventflow
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Ephemeral cache (30s TTL) and fixed-window rate limit (60s) only;
+    # PostgreSQL is the durable source of truth.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    networks:
+      - eventflow
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,EXTERNAL://0.0.0.0:9094,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - eventflow
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+  kafka-init:
+    image: apache/kafka:4.4.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_NOTIFICATION_TOPIC: ${KAFKA_NOTIFICATION_TOPIC:-notification.events}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        /opt/kafka/bin/kafka-topics.sh \
+          --bootstrap-server kafka:9092 \
+          --create --if-not-exists \
+          --topic "$${KAFKA_NOTIFICATION_TOPIC}" \
+          --partitions 3 \
+          --replication-factor 1
+    networks:
+      - eventflow
+    restart: "no"
+
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: eventflow-backend:local
+    environment: *backend-env
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - eventflow
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  backend:
+    image: eventflow-backend:local
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - eventflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  outbox-relay:
+    image: eventflow-backend:local
+    environment: *backend-env
+    command: ["python", "manage.py", "relay_outbox"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - eventflow
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  notification-worker:
+    image: eventflow-backend:local
+    environment: *backend-env
+    command: ["python", "manage.py", "run_notification_worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    networks:
+      - eventflow
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    image: eventflow-frontend:local
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - eventflow
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  eventflow:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  kafka_data:

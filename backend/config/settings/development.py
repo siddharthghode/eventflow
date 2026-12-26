@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 
 from .base import *  # noqa: F403
 
-DEBUG = True
+DEBUG = os.getenv("DJANGO_DEBUG", "true").strip().lower() in {"1", "true", "yes"}  # noqa: F405
 if not SECRET_KEY:  # noqa: F405
     raise ImproperlyConfigured("Set DJANGO_SECRET_KEY in backend/.env before starting the development server.")
 

@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 6 — Notification workers, email delivery, retries, and deduplication. Phases 0 through 5 were completed and committed before this phase.
+**Current phase:** Phase 7 — Docker and Docker Compose containerization. Phases 0 through 6 were completed and committed (`5a3de66` for Phase 6) before this phase.
 
 ## Implemented in Phase 1
 
@@ -235,6 +235,20 @@ venv/bin/python manage.py run_notification_worker --mode retry --once
 
 Up to 3 consumer workers can actively share the 3 partitions of `notification.events` in the same consumer group (`KAFKA_CONSUMER_GROUP`). Configure `EMAIL_PROVIDER=ses`, `AWS_REGION`, and a verified `SES_FROM_EMAIL` only when sending through Amazon SES via the AWS default credential chain. See [docs/architecture.md](docs/architecture.md) for manual offset commits, durable retries, SES sandbox requirements, and why external email delivery is at-least-once.
 
+## Run the complete stack with Docker Compose (Phase 7)
+
+No host installation of PostgreSQL, Redis, Kafka, Python, or Node.js is required:
+
+```bash
+cp .env.compose.example .env   # optional; customize secrets for local use
+docker compose config
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+Open `http://127.0.0.1:8080` for the React dashboard (proxying `/api/` to Gunicorn) or `http://127.0.0.1:8000/api/docs/` for Swagger UI. Stop cleanly with `docker compose down` (keeps data). Avoid `docker compose down -v` unless you intend to delete all local PostgreSQL and Kafka volumes. Full guide: [docs/docker.md](docs/docker.md).
+
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
@@ -243,8 +257,8 @@ Up to 3 consumer workers can actively share the 3 partitions of `notification.ev
 4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting completed and verified.
 5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test completed and verified.
 6. **Phase 5 — Transactional outbox:** completed and committed (`6fe100e`).
-7. **Phase 6 — Workers and reliability:** `NotificationDelivery` deduplication, `console` + `ses` providers, `run_notification_worker`, durable retries, manual offsets, unit/concurrency/E2E tests passed; ready for developer review.
-8. **Phase 7 — Docker and Compose.**
+7. **Phase 6 — Workers and reliability:** completed and committed (`5a3de66`).
+8. **Phase 7 — Docker and Compose:** multi-stage Dockerfiles, Gunicorn API, non-root Nginx SPA + `/api/` proxy, KRaft Kafka, Redis, Postgres, one-shot `migrate` & `kafka-init`, health checks, named volumes, full E2E tested; ready for developer review.
 9. **Phases 8–9 — Kubernetes, Helm, and autoscaling.**
 10. **Phases 10–12 — CI/CD, GitOps, and observability.**
 11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**

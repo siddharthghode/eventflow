@@ -1,0 +1,35 @@
+# Stage 1: build the Python virtual environment with pinned dependencies.
+FROM python:3.12-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip \
+    && pip install --no-cache-dir -r /tmp/requirements.txt
+
+# Stage 2: minimal non-root runtime image shared by API, migrations, relay, and workers.
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH" \
+    DJANGO_SETTINGS_MODULE=config.settings.development
+
+RUN groupadd --system --gid 1000 eventflow \
+    && useradd --system --uid 1000 --gid 1000 --create-home --home-dir /home/eventflow eventflow
+
+COPY --from=builder /opt/venv /opt/venv
+
+WORKDIR /app
+COPY --chown=eventflow:eventflow . /app
+RUN mkdir -p /app/staticfiles && chown eventflow:eventflow /app/staticfiles
+
+USER eventflow
+
+EXPOSE 8000
+
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "60", "--access-logfile", "-", "--error-logfile", "-"]

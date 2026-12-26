@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 6 — Notification Workers and Reliability.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 5 were implemented, tested, verified, and committed (`6fe100e` for Phase 5) before Phase 6 began.
+- Current phase: Phase 7 — Docker and Docker Compose.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 6 were implemented, tested, verified, and committed (`5a3de66` for Phase 6) before Phase 7 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -260,6 +260,7 @@ eventflow/
 - Containerize Django, React, workers, PostgreSQL, Redis and Kafka.
 - Configure health checks, networks and persistent volumes.
 - Verify the complete local application.
+- **Verified in this repository:** multi-stage non-root `backend/Dockerfile` (Gunicorn, shared by `migrate`, `backend`, `outbox-relay`, `notification-worker`), multi-stage non-root `frontend/Dockerfile` (Nginx on `8080` with SPA fallback and `/api/` proxy), root `compose.yaml` (`postgres:16-alpine`, `redis:7-alpine`, `apache/kafka:4.4.0` KRaft, `kafka-init`, `migrate`, `backend`, `outbox-relay`, `notification-worker`, `frontend`), `.env.compose.example`, `docs/docker.md`. Full E2E, restart persistence, consumer offset durability, and full in-container test suite verified. Ready for developer review.
 
 ### Phase 8 — Kubernetes
 
@@ -409,14 +410,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 6 — Notification Workers and Reliability.
+Current phase: Phase 7 — Docker and Docker Compose.
 
-Last verified completed phases: Phases 0–5 completed and committed (`6fe100e` for Phase 5).
+Last verified completed phases: Phases 0–6 completed and committed (`5a3de66` for Phase 6).
 
-Phase 6 status: `NotificationDelivery` model, migration `notifications/0003_notificationdelivery.py`, `email_providers.py` (`console` and `boto3` `ses`), `worker.py`, `run_notification_worker` command, durable `event_id` deduplication, manual Kafka offset commits, PostgreSQL-scheduled retries, stale claim recovery, and unit/concurrency/end-to-end tests are implemented and tested. Full suite passed with real PostgreSQL 18.7 and real Apache Kafka 4.4.0 (**83 passed, 1 skipped** for Redis integration). `0003_notificationdelivery` is applied to the local `eventflow` PostgreSQL database. Results, commands, and limitations are in `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 6.
+Phase 7 status: multi-stage non-root `backend/Dockerfile` (`eventflow-backend:local`, 370 MB, Python 3.12-slim + Gunicorn 27.0.1), multi-stage non-root `frontend/Dockerfile` (`eventflow-frontend:local`, 74.1 MB, Node 22-alpine + Nginx 1.27-alpine), `frontend/nginx.conf`, root `compose.yaml`, `.env.compose.example`, and `docs/docker.md` are implemented and verified. Full E2E flow via Nginx proxy (`http://127.0.0.1:8080/api/...`) delivered a notification through PostgreSQL → Outbox → Relay → Kafka → Notification Worker → Console email → `delivered` status. Restart persistence of PostgreSQL rows and Kafka consumer group offsets was verified. See `docs/progress.md` and `docs/docker.md`. Ready for developer review; no commit or push was made for Phase 7.
 
-Existing `Notification.Status` (`pending`, `processing`, `delivered`, `failed`) is preserved for API/dashboard backward compatibility and kept separate from `OutboxEvent.Status` and `NotificationDelivery.Status`. External email delivery is **at-least-once**; if SES accepts an email and the worker crashes before updating PostgreSQL, recovery may re-send. Note: `kafka-python==3.0.13` and `boto3==1.45.8` are installed in `backend/venv` (not `backend/.venv`).
+Non-Docker local dev remains supported (`backend/.env`, `backend/venv`, `./scripts/kafka-local.sh`). Inside Compose, Kafka is `kafka:9092` (host optional listener `localhost:9094`). Redis intentionally disables persistence (`--save "" --appendonly no`) because it stores only ephemeral cache (30s) and rate-limit windows (60s). `postgres_data` and `kafka_data` are persistent named volumes.
 
-Do not begin Phase 7 until the developer reviews and approves Phase 6. No Celery, RabbitMQ, SMS, push notifications, WebSockets, Docker Compose, Kubernetes, Helm, Terraform, or AWS resources were introduced.
+Do not begin Phase 8 until the developer reviews and approves Phase 7. No Kubernetes, Kind, Helm, Terraform, Argo CD, Celery, RabbitMQ, or AWS resources were introduced.
 
-Next task: developer review of the Phase 6 implementation and verification.
+Next task: developer review of the Phase 7 implementation and verification.
