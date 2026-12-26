@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 1 — Django REST API and PostgreSQL. Phase 0 has been reviewed and completed. Phase 1 implementation is awaiting developer review; Phase 2 has not started.
+**Current phase:** Phase 2 — React dashboard. Phase 0 was reviewed and completed; Phase 1 backend was implemented and verified; Phase 2 implementation is ready for developer review.
 
 ## Implemented in Phase 1
 
@@ -18,9 +18,9 @@ Notification records start in `pending`. The API does not send email. Kafka, Red
 
 ## Technology
 
-**Phase 1:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, and drf-spectacular.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** React, Vite, Tailwind CSS, Redis, Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** Redis, Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
 ## Architecture
 
@@ -105,11 +105,35 @@ DJANGO_SETTINGS_MODULE=config.settings.testing .venv/bin/python manage.py test
 
 The Phase 1 suite has 21 tests and covers registration, JWT, invalid credentials, API key authentication and revocation, tenant isolation, idempotency, health, and OpenAPI security. The suite was run successfully against PostgreSQL 18.7.
 
+## Run the dashboard locally
+
+Start PostgreSQL and the Django server using the backend instructions above. In another terminal:
+
+```bash
+cd frontend
+npm install
+cp .env.example .env # optional; defaults to the local Django API
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. Vite proxies `/api` to `http://127.0.0.1:8000`; change `DJANGO_API_ORIGIN` in the ignored `.env` if Django listens elsewhere. The frontend uses `sessionStorage` for short-lived JWT session data and keeps newly issued API key plaintext only in component memory for its one-time reveal. It does not persist API key plaintext.
+
+Run frontend checks from `frontend/`:
+
+```bash
+npm test
+npm run build
+```
+
+## Dashboard scope and known API limits
+
+The dashboard supports registration, username/password login, tenant selection and creation, tenant API key issue/list/revocation, notification creation, status-filtered listing, pagination, details, and live status counts from the backend. Search currently filters the loaded page because the backend has no search parameter. The Stitch mockups show email-based login, full-name registration, tenant roles, and richer delivery metrics that the current API does not provide; the UI uses the real API contract and does not invent those values. No delivery is attempted from the dashboard.
+
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
-2. **Phase 1 — Django REST API and PostgreSQL:** implemented and tested; awaiting developer review.
-3. **Phase 2 — React dashboard:** login, notification views, and API integration.
+2. **Phase 1 — Django REST API and PostgreSQL:** implemented and verified (21 backend tests); developer review recorded before Phase 2 work.
+3. **Phase 2 — React dashboard:** implemented; 11 frontend tests and production build pass; awaiting developer review.
 4. **Phase 3 — Redis:** caching, rate limiting, and suitable coordination.
 5. **Phase 4 — Kafka:** local broker, topics, producers, and consumers.
 6. **Phase 5 — Transactional outbox:** atomically persist events and relay them reliably.
@@ -120,4 +144,4 @@ The Phase 1 suite has 21 tests and covers registration, JWT, invalid credentials
 11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
 12. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 2 until Phase 1 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 3 until Phase 2 has been reviewed and approved.

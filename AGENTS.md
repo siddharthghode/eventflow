@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 1 — Django REST API and PostgreSQL.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26.
+- Current phase: Phase 2 — React dashboard.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phase 1 backend was implemented and its 21-test suite passed; Phase 2 was then authorized by the developer.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -217,6 +217,7 @@ eventflow/
 - Build login and dashboard pages.
 - Implement notification listing and status views.
 - Connect frontend to Django API.
+- **Verified in this repository:** implementation and checks recorded in `docs/progress.md`; awaiting developer review. Phase 3 is not started.
 
 ### Phase 3 — Redis
 
@@ -404,12 +405,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 1 — Django REST API and PostgreSQL.
+Current phase: Phase 2 — React dashboard.
 
-Last verified completed phase: Phase 0 — Architecture and Initialization (developer reviewed; commit `85fd040`).
+Last verified completed phase: Phase 1 — Django REST API and PostgreSQL (21 backend tests passed; Phase 2 started under developer direction). Phase 0 review is recorded in commit `85fd040`.
 
-Current blockers: The machine has PostgreSQL 18.7 binaries, but no existing server is reachable on the default socket and the system data directory is not accessible to the project user. Phase 1 migrations and tests were verified against a disposable PostgreSQL 18.7 cluster under `/tmp`; start/configure a persistent local PostgreSQL service before running the development server. Docker daemon access previously failed with permission denied on `/var/run/docker.sock`; that is a later-phase prerequisite. No Redis, Kafka, worker, container, Kubernetes, or AWS features were introduced.
+Phase 2 status: React/Vite/Tailwind dashboard integrated with the existing backend endpoints. Frontend suite passed (11 tests), production build passed, and the backend suite passed (21 tests). Details and limitations are in `docs/progress.md`. No commit or push was made for Phase 2.
 
-Phase 1 status: Core backend features are implemented and the complete 21-test suite passes against PostgreSQL. Await developer review before marking Phase 1 complete. Do not begin Phase 2 without approval.
+Known blocker: a persistent local PostgreSQL service is not reachable, so an authenticated manual browser session could not be exercised. Backend tests used a disposable PostgreSQL 18.7 cluster under `/tmp`, which was removed after testing. Docker daemon access was previously denied; Docker is not part of Phase 2.
 
-Next task: Review Phase 1 implementation and documentation; configure a persistent local PostgreSQL database for interactive development if needed.
+No Redis, Kafka, workers, Docker Compose, Kubernetes, or AWS resources were implemented. Do not begin Phase 3 until the developer reviews and approves Phase 2.
+
+Next task: developer review of the Phase 2 implementation and its verification results.
