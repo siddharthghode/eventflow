@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 5 — Transactional Outbox Pattern.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 4 were implemented, tested, and verified before Phase 5 began.
+- Current phase: Phase 6 — Notification Workers and Reliability.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 5 were implemented, tested, verified, and committed (`6fe100e` for Phase 5) before Phase 6 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -251,6 +251,7 @@ eventflow/
 - Implement dead-letter topics.
 - Implement delivery status updates.
 - Test failure and recovery scenarios.
+- **Verified in this repository:** `NotificationDelivery` model and migration (`notifications/0003_notificationdelivery.py`), `console` + `boto3` `ses` email providers, independent `run_notification_worker` command (`all`, `consume`, `retry` modes), durable consumer-side `event_id` deduplication, manual Kafka offset commits, PostgreSQL-scheduled retries with exponential backoff/jitter, stale claim recovery, unit/concurrency/real-Kafka E2E tests passed. See `docs/progress.md`. Ready for developer review.
 
 ### Phase 7 — Docker and Docker Compose
 
@@ -408,14 +409,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 5 — Transactional Outbox Pattern.
+Current phase: Phase 6 — Notification Workers and Reliability.
 
-Last verified completed phases: Phases 0–4 completed and verified in prior project history.
+Last verified completed phases: Phases 0–5 completed and committed (`6fe100e` for Phase 5).
 
-Phase 5 status: `OutboxEvent` model, migration `notifications/0002_outboxevent.py`, atomic notification+outbox service layer, `relay_outbox` and `manage_outbox` management commands, concurrency locking (`FOR UPDATE SKIP LOCKED`), stale processing recovery, retry backoff with bounded jitter, and unit/concurrency/end-to-end tests are implemented and tested. Full suite passed with real PostgreSQL 18.7 and real Apache Kafka 4.4.0 (**65 passed, 1 skipped** for Redis integration); routine suite without Kafka also passed (**63 passed, 3 skipped**). `0002_outboxevent` is applied to the local `eventflow` PostgreSQL database. Results, commands, and limitations are in `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 5.
+Phase 6 status: `NotificationDelivery` model, migration `notifications/0003_notificationdelivery.py`, `email_providers.py` (`console` and `boto3` `ses`), `worker.py`, `run_notification_worker` command, durable `event_id` deduplication, manual Kafka offset commits, PostgreSQL-scheduled retries, stale claim recovery, and unit/concurrency/end-to-end tests are implemented and tested. Full suite passed with real PostgreSQL 18.7 and real Apache Kafka 4.4.0 (**83 passed, 1 skipped** for Redis integration). `0003_notificationdelivery` is applied to the local `eventflow` PostgreSQL database. Results, commands, and limitations are in `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 6.
 
-The notification HTTP API persists `Notification` and `OutboxEvent` atomically in PostgreSQL and never publishes directly to Kafka. Publishing is **at-least-once** with stable `event_id` (`outbox.id == payload["event_id"]`); consumers must be idempotent. Note: `kafka-python==3.0.13` is installed in `backend/venv` (not `backend/.venv`).
+Existing `Notification.Status` (`pending`, `processing`, `delivered`, `failed`) is preserved for API/dashboard backward compatibility and kept separate from `OutboxEvent.Status` and `NotificationDelivery.Status`. External email delivery is **at-least-once**; if SES accepts an email and the worker crashes before updating PostgreSQL, recovery may re-send. Note: `kafka-python==3.0.13` and `boto3==1.45.8` are installed in `backend/venv` (not `backend/.venv`).
 
-Do not begin Phase 6 until the developer reviews and approves Phase 5. No email delivery, dead-letter Kafka topic, Celery, Debezium, Kafka Connect, Docker Compose, Kubernetes, or AWS resources were introduced.
+Do not begin Phase 7 until the developer reviews and approves Phase 6. No Celery, RabbitMQ, SMS, push notifications, WebSockets, Docker Compose, Kubernetes, Helm, Terraform, or AWS resources were introduced.
 
-Next task: developer review of the Phase 5 implementation and verification.
+Next task: developer review of the Phase 6 implementation and verification.

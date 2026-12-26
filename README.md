@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 5 — Transactional Outbox Pattern. Phases 0 through 4 were completed and verified before this phase.
+**Current phase:** Phase 6 — Notification workers, email delivery, retries, and deduplication. Phases 0 through 5 were completed and committed before this phase.
 
 ## Implemented in Phase 1
 
@@ -21,7 +21,7 @@ EventFlow is a multi-tenant notification API and dashboard project built phase b
 - Atomic fixed-window notification creation limit, 60 per tenant per 60 seconds by default.
 - PostgreSQL fallback for summary cache failures; notification creation returns `503` if Redis rate limiting is unavailable.
 
-Notification records start in `pending`. In Phase 5, creating a notification atomically stores both the `Notification` and an `OutboxEvent` in PostgreSQL inside one transaction. The API never publishes directly to Kafka. A separate relay command (`manage.py relay_outbox`) polls pending outbox rows, publishes them to Kafka with retries and locking, and marks them `published` after broker acknowledgement. Email delivery workers are planned for Phase 6.
+Notification records start in `pending`. Creating a notification atomically stores both the `Notification` and an `OutboxEvent` in PostgreSQL inside one transaction. The API never publishes directly to Kafka. `manage.py relay_outbox` publishes pending outbox rows to Kafka, and the independent worker `manage.py run_notification_worker` consumes events with durable deduplication (`NotificationDelivery`), retries transient errors using PostgreSQL scheduling, and delivers via the `console` provider (local simulation) or Amazon SES (`boto3`).
 
 ## Technology
 
@@ -217,6 +217,24 @@ venv/bin/python manage.py manage_outbox --retry-failed --limit 20
 
 See [docs/architecture.md](docs/architecture.md) for the dual-write problem, locking (`SELECT ... FOR UPDATE SKIP LOCKED`), stale claim recovery, retry backoff, and at-least-once delivery guarantees.
 
+## Notification workers and email delivery (Phase 6)
+
+Run one or more independent worker processes from `backend/` using `venv/bin/python` (which has `kafka-python` and `boto3`):
+
+```bash
+# Consume Kafka events and process due retries (default EMAIL_PROVIDER=console)
+venv/bin/python manage.py run_notification_worker
+
+# Optional: run separate consume and retry workers
+venv/bin/python manage.py run_notification_worker --mode consume
+venv/bin/python manage.py run_notification_worker --mode retry
+
+# Run a single retry/recovery batch and exit
+venv/bin/python manage.py run_notification_worker --mode retry --once
+```
+
+Up to 3 consumer workers can actively share the 3 partitions of `notification.events` in the same consumer group (`KAFKA_CONSUMER_GROUP`). Configure `EMAIL_PROVIDER=ses`, `AWS_REGION`, and a verified `SES_FROM_EMAIL` only when sending through Amazon SES via the AWS default credential chain. See [docs/architecture.md](docs/architecture.md) for manual offset commits, durable retries, SES sandbox requirements, and why external email delivery is at-least-once.
+
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
@@ -224,8 +242,8 @@ See [docs/architecture.md](docs/architecture.md) for the dual-write problem, loc
 3. **Phase 2 — React dashboard:** completed and reviewed by the developer.
 4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting completed and verified.
 5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test completed and verified.
-6. **Phase 5 — Transactional outbox:** `OutboxEvent` model, atomic API transaction, `relay_outbox`, `manage_outbox`, concurrency/unit/E2E tests passed; ready for developer review.
-7. **Phase 6 — Workers and reliability:** email delivery, retries, and dead-letter handling.
+6. **Phase 5 — Transactional outbox:** completed and committed (`6fe100e`).
+7. **Phase 6 — Workers and reliability:** `NotificationDelivery` deduplication, `console` + `ses` providers, `run_notification_worker`, durable retries, manual offsets, unit/concurrency/E2E tests passed; ready for developer review.
 8. **Phase 7 — Docker and Compose.**
 9. **Phases 8–9 — Kubernetes, Helm, and autoscaling.**
 10. **Phases 10–12 — CI/CD, GitOps, and observability.**

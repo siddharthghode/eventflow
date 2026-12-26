@@ -6,7 +6,7 @@ Django REST authenticates users with JWT and client applications with tenant-bou
 
 Redis-compatible Redis/Valkey supports a short-lived tenant summary count cache and an atomic per-tenant notification-create rate limiter. Redis does not store credentials, JWTs, API key plaintext, or notification content.
 
-Phase 4 adds a single-node KRaft Kafka broker and development publisher/consumer commands. Phase 5 adds the transactional outbox (`OutboxEvent`), atomic notification + outbox creation inside one PostgreSQL transaction, and the `relay_outbox` management command that claims pending rows with `SELECT ... FOR UPDATE SKIP LOCKED`, publishes them to Kafka with retries and exponential backoff, and recovers stale `processing` claims. The notification HTTP API never publishes directly to Kafka.
+Phase 4 adds a single-node KRaft Kafka broker and development publisher/consumer commands. Phase 5 adds the transactional outbox (`OutboxEvent`), atomic notification + outbox creation inside one PostgreSQL transaction, and the `relay_outbox` management command that claims pending rows with `SELECT ... FOR UPDATE SKIP LOCKED`, publishes them to Kafka with retries and exponential backoff, and recovers stale `processing` claims. Phase 6 adds an independent Kafka notification worker (`manage.py run_notification_worker`), durable consumer-side deduplication and retry scheduling (`NotificationDelivery`), pluggable email providers (`console` and Amazon SES via `boto3`), and manual Kafka offset management.
 
 ```mermaid
 flowchart LR
@@ -17,12 +17,12 @@ flowchart LR
     API -->|atomic create rate limit| Rate[(Redis / Valkey)]
     Relay[manage.py relay_outbox] -->|claim FOR UPDATE SKIP LOCKED| DB
     Relay -->|keyed by tenant UUID, acks=all| Kafka[(Kafka KRaft)]
-    Kafka -->|explicitly committed offsets| Consumer[manage.py consume_events]
-    Kafka -. Phase 6: consume .-> Workers[Notification workers]
-    Workers -. Phase 6: deliver .-> SES[AWS SES]
+    Kafka -->|consumer group, manual offsets| Worker[manage.py run_notification_worker]
+    Worker -->|dedup + retry schedule + status| DB
+    Worker -->|console or boto3 SES| Email[Email Provider / AWS SES]
 ```
 
-Notification workers, SES delivery, dead-letter handling, and observability remain future phases.
+Notification workers are independent processes and are never started automatically inside Django's web server. Docker Compose, Kubernetes, CI/CD, GitOps, and observability remain future phases.
 
 ## Notification lifecycle
 
@@ -176,6 +176,67 @@ EVENTFLOW_REDIS_INTEGRATION=1 REDIS_URL=redis://127.0.0.1:6379/15 \
 
 Local development uses Django, PostgreSQL, and Redis/Valkey as separate services. Docker Compose is a later phase. Kubernetes and Helm, followed by Terraform-managed AWS services such as RDS and ElastiCache, remain future work. Credentials should later come from workload secrets, not source files or Redis.
 
-## Future notification workers and delivery flow
+## Notification workers, deduplication, and email delivery (Phase 6)
 
-In Phase 6, dedicated Kafka consumer workers will consume `notification.created` events from Kafka, deduplicate using `event_id` for idempotent processing, deliver email through AWS SES, update `Notification.status` in PostgreSQL, and handle retries and dead-letter topics. No email delivery or production worker runs in Phase 5.
+### Status separation
+
+`Notification.Status` retains the existing API/dashboard values (`pending`, `processing`, `delivered`, `failed`) for backward compatibility. It is tracked separately from `OutboxEvent.Status` (`pending`, `processing`, `published`, `failed`) and `NotificationDelivery.Status` (`pending`, `processing`, `delivered`, `failed`):
+- `OutboxEvent.status == published` means Kafka acknowledged the event.
+- `NotificationDelivery` tracks each Kafka `event_id` consumed by workers, its retry schedule, claim lock, provider message ID, and sanitized error.
+- `Notification.status == delivered` means the email provider accepted delivery.
+
+### Consumer groups and running multiple workers
+
+Workers join the configured Kafka consumer group (`KAFKA_CONSUMER_GROUP`, default `eventflow-notification-workers`). Because `notification.events` has 3 partitions, up to 3 consumer workers can actively read distinct partitions in parallel. Events are keyed by `tenant_id`, so one tenant’s events stay on the same partition in order.
+
+`manage.py run_notification_worker` supports three modes:
+- `--mode all` (default): consumes Kafka events and polls due PostgreSQL retries in the same loop.
+- `--mode consume`: consumes Kafka events only.
+- `--mode retry`: polls and recovers due PostgreSQL retries only (also supports `--once`).
+
+### Consumer-side deduplication and concurrency
+
+Every Kafka event carries a stable UUID `event_id` (`outbox.id`). Before calling an email provider, the worker runs a short PostgreSQL transaction on `NotificationDelivery`:
+1. `event_id` has a database `UNIQUE` constraint and is locked with `SELECT ... FOR UPDATE` (handling concurrent `get_or_create` `IntegrityError` races).
+2. If the row is already `delivered`, `failed`, or `pending` (scheduled for retry), the worker skips re-sending and commits the Kafka offset.
+3. If the row is `processing` with a fresh `locked_at`, another live worker owns it; the worker skips sending and leaves the offset uncommitted.
+4. If the row is `processing` with an expired `locked_at` (`<= now - NOTIFICATION_DELIVERY_LOCK_TIMEOUT_SECONDS`), the worker recovers it (reclaiming if `attempts < max_attempts`, or marking `failed` if exhausted).
+5. Before sending, the worker verifies the notification exists, belongs to `event["tenant_id"]`, and is not already `delivered` (protecting against duplicate events with different `event_id`s).
+6. The claim transaction commits **before** any email provider network call so no DB locks are held during SES/email I/O.
+
+### Durable retries without blocking Kafka
+
+The worker never sleeps for backoff inside a Kafka message handler:
+- Transient provider errors (timeouts, connection errors, `Throttling`, `ServiceUnavailable`, HTTP `429`/`5xx`) move `NotificationDelivery` to `status=pending` with `next_retry_at = now + min(base * 2^(attempts - 1), max) + uniform(0, jitter)`.
+- Permanent errors (`MessageRejected`, `NoCredentialsError`, missing `SES_FROM_EMAIL`, 4xx `ClientError`, notification not found, tenant mismatch) immediately mark `NotificationDelivery` (and linked `Notification`, when tenant matches) as `failed`.
+- Exhausting `NOTIFICATION_MAX_ATTEMPTS` marks both `NotificationDelivery` and `Notification` as `failed`.
+- A separate polling pass (`process_due_retries`) claims due rows with `SELECT ... FOR UPDATE SKIP LOCKED` and delivers them outside any DB transaction.
+
+### Manual Kafka offset management
+
+Automatic commits are disabled (`enable_auto_commit=False`). The worker commits `record.offset + 1` only **after** PostgreSQL durably records one of:
+- `delivered`
+- `failed` (permanent rejection, max attempts exhausted, or invalid/unsupported event payload)
+- `pending` (retry durably scheduled in PostgreSQL — committing prevents blocking the partition while waiting for backoff)
+- duplicate (`duplicate_delivered`, `duplicate_failed`, or `already_scheduled`)
+
+Offsets are **not** committed when:
+- another live worker currently holds the claim (`in_progress`), or
+- PostgreSQL raises a `DatabaseError` during claim or outcome persistence.
+
+Malformed JSON or unsupported `event_type`/`schema_version` payloads are logged safely (with a `NotificationDelivery` row recorded when a valid `event_id` is extractable) and their offsets are committed so a poison pill cannot block the consumer group indefinitely. During consumer group rebalances, `CommitFailedError` is logged and tolerated because PostgreSQL deduplicates replayed events.
+
+### Amazon SES provider and requirements
+
+`backend/notifications/email_providers.py` provides:
+- `ConsoleEmailProvider` (`EMAIL_PROVIDER=console`, default): simulates delivery locally with a `console-<uuid>` message ID and never sends real email or logs recipient/message content.
+- `SesEmailProvider` (`EMAIL_PROVIDER=ses`): uses `boto3.client("ses", region_name=AWS_REGION)` with the **AWS default credential chain** (IAM role/IRSA, `~/.aws/credentials`, or env vars), sends UTF-8 plain text and HTML-escaped HTML, stores SES `MessageId`, classifies transient vs. permanent `botocore` errors, and never logs credentials or recipient addresses.
+
+SES prerequisites (not created automatically by this project):
+- `SES_FROM_EMAIL` must be a verified email address or domain in the configured `AWS_REGION` (`ap-south-1` by default).
+- While an AWS account is in the **SES sandbox**, both sender and recipient addresses must be verified, and sending limits are restricted. Request production access in AWS before sending to unverified recipients.
+- In production (Phase 14), supply permissions via IAM roles / IRSA instead of static access keys.
+
+### Why exactly-once external email delivery cannot be guaranteed
+
+Even with transactional outbox + consumer-side deduplication, external email delivery is **at-least-once**: if Amazon SES accepts an email (`send_email` returns HTTP 200) and the worker crashes or loses PostgreSQL connectivity before committing `status=delivered`, recovery after `NOTIFICATION_DELIVERY_LOCK_TIMEOUT_SECONDS` cannot know whether SES already accepted the message and will send it again. Keeping provider message IDs and PostgreSQL deduplication minimizes duplicates, while external SMTP/SES APIs do not participate in PostgreSQL's ACID transaction.

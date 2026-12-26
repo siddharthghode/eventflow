@@ -16,3 +16,5 @@ CACHES = {
         "LOCATION": "eventflow-tests",
     }
 }
+EMAIL_PROVIDER = "console"
+SES_FROM_EMAIL = "no-reply@example.test"

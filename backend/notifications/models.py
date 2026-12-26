@@ -87,3 +87,63 @@ class OutboxEvent(models.Model):
 
     def __str__(self):
         return f"{self.event_type} {self.id} ({self.status})"
+
+
+class NotificationDelivery(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        PROCESSING = "processing", "Processing"
+        DELIVERED = "delivered", "Delivered"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    event_id = models.UUIDField(unique=True)
+    notification = models.ForeignKey(
+        Notification,
+        on_delete=models.CASCADE,
+        related_name="deliveries",
+        null=True,
+        blank=True,
+    )
+    notification_uuid = models.UUIDField(db_index=True)
+    tenant = models.ForeignKey(
+        "tenants.Tenant",
+        on_delete=models.CASCADE,
+        related_name="notification_deliveries",
+        null=True,
+        blank=True,
+    )
+    tenant_uuid = models.UUIDField(db_index=True)
+    provider = models.CharField(max_length=32, default="console")
+    provider_message_id = models.CharField(max_length=255, blank=True, default="")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PROCESSING)
+    attempts = models.PositiveIntegerField(default=0)
+    next_retry_at = models.DateTimeField(null=True, blank=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    locked_by = models.CharField(max_length=255, blank=True, default="")
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(
+                fields=("next_retry_at", "created_at"),
+                name="delivery_retry_poll_idx",
+                condition=models.Q(status="pending"),
+            ),
+            models.Index(
+                fields=("locked_at",),
+                name="delivery_processing_lock_idx",
+                condition=models.Q(status="processing"),
+            ),
+            models.Index(
+                fields=("tenant", "status", "created_at"),
+                name="delivery_tenant_status_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"delivery {self.event_id} ({self.status})"
