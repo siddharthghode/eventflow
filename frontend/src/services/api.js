@@ -168,6 +168,7 @@ export const apiKeyApi = {
 };
 
 export const notificationApi = {
+  summary: (tenantId) => apiRequest("/notifications/summary/", { tenantId }),
   list: ({ tenantId, status, page = 1 }) => {
     const query = new URLSearchParams({ page: String(page) });
     if (status && status !== "all") query.set("status", status);

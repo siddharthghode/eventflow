@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 2 — React dashboard. Phase 0 was reviewed and completed; Phase 1 backend was implemented and verified; Phase 2 implementation is ready for developer review.
+**Current phase:** Phase 3 — Redis integration. Phase 0 and Phase 1 are verified; Phase 2 was completed and reviewed by the developer before Phase 3 began.
 
 ## Implemented in Phase 1
 
@@ -14,13 +14,20 @@ EventFlow is a multi-tenant notification API and dashboard project built phase b
 - Required idempotency keys. Repeating the same request returns the existing notification; reusing a key with different content returns `409 Conflict`.
 - Database-aware health endpoint and Swagger/OpenAPI documentation.
 
-Notification records start in `pending`. The API does not send email. Kafka, Redis, background workers, and the transactional outbox are planned for later phases.
+## Phase 3 Redis features
+
+- Tenant-specific notification count summary cached in Redis/Valkey for 30 seconds by default.
+- Post-commit invalidation after notification creation, update, and deletion.
+- Atomic fixed-window notification creation limit, 60 per tenant per 60 seconds by default.
+- PostgreSQL fallback for summary cache failures; notification creation returns `503` if Redis rate limiting is unavailable.
+
+Notification records start in `pending`. The API does not send email. Kafka, background workers, and the transactional outbox are planned for later phases.
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** Redis, Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
 ## Architecture
 
@@ -65,7 +72,7 @@ python -m venv .venv
 cp .env.example .env
 ```
 
-Generate a local Django secret with `.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(64))'` and put it in `DJANGO_SECRET_KEY` in `.env`. Set `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_HOST`, and `DATABASE_PORT` to match the local PostgreSQL role and database. `.env` is ignored by Git; `.env.example` contains placeholders only.
+Generate a local Django secret with `.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(64))'` and put it in `DJANGO_SECRET_KEY` in `.env`. Set `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_HOST`, and `DATABASE_PORT` to match the local PostgreSQL role and database. Set `REDIS_URL` to the Redis or Valkey URL and database number. `.env` is ignored by Git; `.env.example` contains placeholders only.
 
 Run migrations and start the development server:
 
@@ -88,10 +95,11 @@ The API listens at `http://127.0.0.1:8000`. Swagger UI is at `/api/docs/`; the O
 | `GET`, `POST` | `/api/tenants/` | JWT; list memberships or create a tenant and owner membership |
 | `GET`, `POST` | `/api/tenants/{tenant_id}/api-keys/` | JWT for a tenant member |
 | `DELETE` | `/api/tenants/{tenant_id}/api-keys/{key_id}/` | JWT for a tenant member; revokes the key |
-| `POST` | `/api/notifications/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; requires `Idempotency-Key` |
+| `GET` | `/api/notifications/summary/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; cached tenant status counts |
+| `POST` | `/api/notifications/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; requires `Idempotency-Key`; tenant rate limit |
 | `GET` | `/api/notifications/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; supports `page` and `status` |
 | `GET` | `/api/notifications/{notification_id}/` | JWT plus `X-Tenant-ID`, or `X-API-Key` |
-| `GET` | `/api/health/` | Public; returns `503` if PostgreSQL is unavailable |
+| `GET` | `/api/health/` | Public; returns `503` if PostgreSQL or Redis is unavailable |
 
 JWT uses `Authorization: Bearer <access-token>`. API keys use `X-API-Key: <key>`. Key administration endpoints accept JWT only.
 
@@ -103,11 +111,11 @@ Run from `backend/` with the PostgreSQL connection configured in `.env`:
 DJANGO_SETTINGS_MODULE=config.settings.testing .venv/bin/python manage.py test
 ```
 
-The Phase 1 suite has 21 tests and covers registration, JWT, invalid credentials, API key authentication and revocation, tenant isolation, idempotency, health, and OpenAPI security. The suite was run successfully against PostgreSQL 18.7.
+Backend tests cover registration, JWT, API key authentication and revocation, tenant isolation, idempotency, notification summary caching, rate limiting, failure behavior, health, and OpenAPI. Run the current suite from `backend/` as documented in `docs/progress.md`.
 
 ## Run the dashboard locally
 
-Start PostgreSQL and the Django server using the backend instructions above. In another terminal:
+Start PostgreSQL and the Redis-compatible service using the Arch instructions below, then start Django using the backend instructions above. In another terminal:
 
 ```bash
 cd frontend
@@ -127,14 +135,33 @@ npm run build
 
 ## Dashboard scope and known API limits
 
-The dashboard supports registration, username/password login, tenant selection and creation, tenant API key issue/list/revocation, notification creation, status-filtered listing, pagination, details, and live status counts from the backend. Search currently filters the loaded page because the backend has no search parameter. The Stitch mockups show email-based login, full-name registration, tenant roles, and richer delivery metrics that the current API does not provide; the UI uses the real API contract and does not invent those values. No delivery is attempted from the dashboard.
+The dashboard supports registration, username/password login, tenant selection and creation, tenant API key issue/list/revocation, notification creation, status-filtered listing, pagination, details, and live status counts from the backend summary endpoint. Search currently filters the loaded page because the backend has no search parameter. The Stitch mockups show email-based login, full-name registration, tenant roles, and richer delivery metrics that the current API does not provide; the UI uses the real API contract and does not invent those values. No delivery is attempted from the dashboard.
+
+## Redis on Arch Linux
+
+Check before installing:
+
+```bash
+command -v valkey-server || command -v redis-server
+valkey-cli ping 2>/dev/null || redis-cli ping
+```
+
+Arch replaced Redis in its official `extra` repository with Valkey, which implements the Redis protocol. If neither compatible server is installed, install Valkey and start its systemd service:
+
+```bash
+sudo pacman -S valkey
+sudo systemctl enable --now valkey.service
+valkey-cli ping
+```
+
+Expected response: `PONG`. Keep the service bound to loopback for local development. Set `REDIS_URL=redis://127.0.0.1:6379/0` in the ignored `backend/.env`. The final URL segment selects the Redis database. See [docs/architecture.md](docs/architecture.md) for timeouts, TTLs, rate limit, and failure behavior. Arch’s package transition is documented in the [Arch Linux Valkey announcement](https://archlinux.org/news/valkey-to-replace-redis-in-the-extra-repository/).
 
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
-2. **Phase 1 — Django REST API and PostgreSQL:** implemented and verified (21 backend tests); developer review recorded before Phase 2 work.
-3. **Phase 2 — React dashboard:** implemented; 11 frontend tests and production build pass; awaiting developer review.
-4. **Phase 3 — Redis:** caching, rate limiting, and suitable coordination.
+2. **Phase 1 — Django REST API and PostgreSQL:** implemented and verified.
+3. **Phase 2 — React dashboard:** completed and reviewed by the developer.
+4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting implemented; awaiting developer review.
 5. **Phase 4 — Kafka:** local broker, topics, producers, and consumers.
 6. **Phase 5 — Transactional outbox:** atomically persist events and relay them reliably.
 7. **Phase 6 — Workers and reliability:** email delivery, retries, and dead-letter handling.
@@ -144,4 +171,4 @@ The dashboard supports registration, username/password login, tenant selection a
 11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
 12. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 3 until Phase 2 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 4 until Phase 3 has been reviewed and approved.

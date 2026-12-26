@@ -28,17 +28,13 @@ export default function OverviewPage() {
     setLoading(true);
     setError("");
     Promise.all([
+      notificationApi.summary(tenantId),
       notificationApi.list({ tenantId, page: 1 }),
-      ...["pending", "processing", "delivered", "failed"].map((status) => notificationApi.list({ tenantId, status, page: 1 })),
-    ]).then((responses) => {
+    ]).then(([counts, recent]) => {
       if (!active) return;
       setSummary({
-        total: responses[0].count,
-        pending: responses[1].count,
-        processing: responses[2].count,
-        delivered: responses[3].count,
-        failed: responses[4].count,
-        recent: responses[0].results.slice(0, 5),
+        ...counts,
+        recent: recent.results.slice(0, 5),
       });
     }).catch((requestError) => {
       if (active) setError(requestError.message || "Could not load notification data.");

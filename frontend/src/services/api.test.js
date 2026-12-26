@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiKeyApi, apiRequest, clearSession, getSession, saveSession } from "./api.js";
+import { apiKeyApi, apiRequest, clearSession, getSession, notificationApi, saveSession } from "./api.js";
 
 function jsonResponse(payload, status = 200) {
   return new Response(payload === null ? null : JSON.stringify(payload), {
@@ -44,6 +44,17 @@ describe("API client", () => {
 
     expect(key.key).toBe("ef_private-secret");
     expect(sessionStorage.getItem("eventflow.session.v1")).not.toContain("ef_private-secret");
+  });
+
+  it("requests summary counts with the selected tenant header", async () => {
+    saveSession({ access: "access", refresh: "refresh", username: "alice" });
+    fetch.mockResolvedValueOnce(jsonResponse({ total: 4, pending: 3, processing: 0, delivered: 1, failed: 0 }));
+
+    const result = await notificationApi.summary("tenant-1");
+
+    expect(result.total).toBe(4);
+    expect(fetch.mock.calls[0][0]).toBe("/api/notifications/summary/");
+    expect(fetch.mock.calls[0][1].headers.get("X-Tenant-ID")).toBe("tenant-1");
   });
 
   it("clears the stored session", () => {

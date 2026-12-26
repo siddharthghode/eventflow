@@ -14,6 +14,7 @@ Including another URLconf
     1. Import the include() function: from django.urls import include, path
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
+import redis
 from django.contrib import admin
 from django.db import DatabaseError, connection
 from django.http import JsonResponse
@@ -21,14 +22,29 @@ from django.urls import include, path
 from django.views.decorators.http import require_GET
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from notifications.rate_limit import get_redis_client
+
 
 @require_GET
 def health_check(request):
+    database_status = "ok"
     try:
         connection.ensure_connection()
     except DatabaseError:
-        return JsonResponse({"status": "unavailable", "database": "unavailable"}, status=503)
-    return JsonResponse({"status": "ok", "database": "ok"})
+        database_status = "unavailable"
+
+    redis_status = "ok"
+    try:
+        get_redis_client().ping()
+    except (redis.RedisError, OSError, ValueError):
+        redis_status = "unavailable"
+
+    status_code = 200 if database_status == "ok" and redis_status == "ok" else 503
+    overall = "ok" if status_code == 200 else "unavailable"
+    return JsonResponse(
+        {"status": overall, "database": database_status, "redis": redis_status},
+        status=status_code,
+    )
 
 
 urlpatterns = [

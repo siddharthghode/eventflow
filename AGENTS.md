@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 2 — React dashboard.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phase 1 backend was implemented and its 21-test suite passed; Phase 2 was then authorized by the developer.
+- Current phase: Phase 3 — Redis integration.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phase 1 backend was implemented and verified. Phase 2 was completed and reviewed by the developer before Phase 3 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -217,7 +217,7 @@ eventflow/
 - Build login and dashboard pages.
 - Implement notification listing and status views.
 - Connect frontend to Django API.
-- **Verified in this repository:** implementation and checks recorded in `docs/progress.md`; awaiting developer review. Phase 3 is not started.
+- **Verified in this repository:** Phase 2 dashboard implementation and checks are recorded in `docs/progress.md`; the developer reviewed Phase 2 before authorizing Phase 3.
 
 ### Phase 3 — Redis
 
@@ -225,6 +225,7 @@ eventflow/
 - Implement caching.
 - Implement API rate limiting.
 - Implement appropriate distributed locking.
+- **Verified in this repository:** tenant summary caching and notification creation rate limiting are implemented; see `docs/progress.md`. No Redis lock was justified by the existing PostgreSQL idempotency constraint. Awaiting developer review; Phase 4 is not started.
 
 ### Phase 4 — Kafka
 
@@ -405,14 +406,16 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 2 — React dashboard.
+Current phase: Phase 3 — Redis integration.
 
-Last verified completed phase: Phase 1 — Django REST API and PostgreSQL (21 backend tests passed; Phase 2 started under developer direction). Phase 0 review is recorded in commit `85fd040`.
+Last verified completed phase: Phase 2 — React dashboard (developer completed/reviewed). Phase 0 review is recorded in commit `85fd040`; Phase 1 backend was verified before Phase 2.
 
-Phase 2 status: React/Vite/Tailwind dashboard integrated with the existing backend endpoints. Frontend suite passed (11 tests), production build passed, and the backend suite passed (21 tests). Details and limitations are in `docs/progress.md`. No commit or push was made for Phase 2.
+Phase 3 status: tenant-scoped notification summary caching and atomic per-tenant notification-create rate limiting are implemented. Backend tests passed (37, including opt-in real Redis-compatible integration tests); frontend tests passed (12) and production build passed. Details are in `docs/progress.md`. No commit or push was made for Phase 3.
 
-Known blocker: a persistent local PostgreSQL service is not reachable, so an authenticated manual browser session could not be exercised. Backend tests used a disposable PostgreSQL 18.7 cluster under `/tmp`, which was removed after testing. Docker daemon access was previously denied; Docker is not part of Phase 2.
+Redis discovery: Redis server/CLI binaries are present and identify as Valkey 9.2.2. The default local service was not running/reachable at inspection. A temporary loopback Valkey-compatible service and disposable PostgreSQL cluster were used for integration/regression tests and then stopped/removed.
 
-No Redis, Kafka, workers, Docker Compose, Kubernetes, or AWS resources were implemented. Do not begin Phase 3 until the developer reviews and approves Phase 2.
+Redis outage behavior: summary reads fall back to PostgreSQL and log cache errors; summary invalidation errors are logged and bounded by the 30-second default TTL. Notification creation fails closed with HTTP 503 if the atomic rate limiter is unavailable. PostgreSQL remains the source of truth and enforces notification idempotency. No Redis lock was added because the existing database uniqueness constraint resolves that concurrency case.
 
-Next task: developer review of the Phase 2 implementation and its verification results.
+No Kafka, Celery, workers, Docker Compose, Kubernetes, or AWS resources were introduced. Do not begin Phase 4 until the developer reviews and approves Phase 3.
+
+Next task: developer review of Phase 3 implementation and verification.

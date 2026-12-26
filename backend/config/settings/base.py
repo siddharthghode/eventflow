@@ -66,6 +66,26 @@ DATABASES = {
     }
 }
 
+REDIS_URL = os.getenv("REDIS_URL", "")
+REDIS_SOCKET_CONNECT_TIMEOUT = float(os.getenv("REDIS_SOCKET_CONNECT_TIMEOUT", "0.5"))
+REDIS_SOCKET_TIMEOUT = float(os.getenv("REDIS_SOCKET_TIMEOUT", "0.5"))
+REDIS_MAX_CONNECTIONS = int(os.getenv("REDIS_MAX_CONNECTIONS", "50"))
+NOTIFICATION_SUMMARY_CACHE_TTL = int(os.getenv("NOTIFICATION_SUMMARY_CACHE_TTL", "30"))
+NOTIFICATION_RATE_LIMIT = int(os.getenv("NOTIFICATION_RATE_LIMIT", "60"))
+NOTIFICATION_RATE_WINDOW_SECONDS = int(os.getenv("NOTIFICATION_RATE_WINDOW_SECONDS", "60"))
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": REDIS_URL,
+        "OPTIONS": {
+            "socket_connect_timeout": REDIS_SOCKET_CONNECT_TIMEOUT,
+            "socket_timeout": REDIS_SOCKET_TIMEOUT,
+            "max_connections": REDIS_MAX_CONNECTIONS,
+        },
+    }
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},

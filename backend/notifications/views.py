@@ -1,6 +1,10 @@
 import hashlib
 import json
+import logging
+from math import ceil
 
+import redis
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
@@ -11,9 +15,30 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 
+from notifications.cache import get_notification_summary
 from notifications.models import Notification
-from notifications.serializers import NotificationCreateSerializer, NotificationPageSerializer, NotificationSerializer
+from notifications.rate_limit import consume_notification_create_token
+from notifications.serializers import (
+    NotificationCreateSerializer,
+    NotificationPageSerializer,
+    NotificationSerializer,
+    NotificationSummarySerializer,
+)
 from tenants.permissions import TenantContextPermission
+
+logger = logging.getLogger(__name__)
+
+
+class NotificationSummaryView(APIView):
+    permission_classes = (IsAuthenticated, TenantContextPermission)
+
+    @extend_schema(
+        operation_id="notification_summary",
+        parameters=[OpenApiParameter("X-Tenant-ID", str, OpenApiParameter.HEADER)],
+        responses={200: NotificationSummarySerializer},
+    )
+    def get(self, request):
+        return Response(get_notification_summary(request.tenant.pk))
 
 
 class NotificationListCreateView(APIView):
@@ -47,6 +72,29 @@ class NotificationListCreateView(APIView):
         responses={200: NotificationSerializer, 201: NotificationSerializer, 400: None, 409: None},
     )
     def post(self, request):
+        tenant_id = request.tenant.pk
+        try:
+            rate = consume_notification_create_token(tenant_id)
+        except (redis.RedisError, OSError):
+            logger.exception("Notification rate limiter unavailable; rejecting create request")
+            return Response(
+                {"detail": "Notification creation is temporarily unavailable. Please retry shortly."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+                headers={"Retry-After": str(max(ceil(settings.REDIS_SOCKET_TIMEOUT), 1))},
+            )
+
+        rate_headers = {
+            "X-RateLimit-Limit": str(rate["limit"]),
+            "X-RateLimit-Remaining": str(rate["remaining"]),
+        }
+        if not rate["allowed"]:
+            rate_headers["Retry-After"] = str(rate["retry_after"])
+            return Response(
+                {"detail": "Notification creation rate limit exceeded for this tenant."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+                headers=rate_headers,
+            )
+
         serializer = NotificationCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -79,10 +127,19 @@ class NotificationListCreateView(APIView):
                 return Response(
                     {"detail": "This idempotency key was already used with a different request."},
                     status=status.HTTP_409_CONFLICT,
+                    headers=rate_headers,
                 )
-            return Response(NotificationSerializer(notification).data, status=status.HTTP_200_OK)
+            return Response(
+                NotificationSerializer(notification).data,
+                status=status.HTTP_200_OK,
+                headers=rate_headers,
+            )
 
-        return Response(NotificationSerializer(notification).data, status=status.HTTP_201_CREATED)
+        return Response(
+            NotificationSerializer(notification).data,
+            status=status.HTTP_201_CREATED,
+            headers=rate_headers,
+        )
 
 
 class NotificationDetailView(APIView):
