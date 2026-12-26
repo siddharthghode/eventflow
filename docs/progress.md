@@ -2,51 +2,57 @@
 
 ## Current position
 
-- **Current phase:** Phase 7 — Docker and Docker Compose containerization.
-- **Last verified completed phases:** Phases 0–6 completed and committed (`5a3de66` for Phase 6).
-- **Phase 7 status:** Implemented and verified end to end (full Compose stack, Nginx SPA + `/api/` proxy, non-root containers, health checks, restart/recreation persistence, worker scaling, and **86/86** backend tests inside Compose against real PostgreSQL, Redis, and Kafka). Ready for developer review.
-- **Git:** No commit or push was made for Phase 7.
+- **Current phase:** Phase 8 — Local Kubernetes deployment on Kind.
+- **Last verified completed phases:** Phases 0–7 completed and committed (`22875f5` for Phase 7).
+- **Phase 8 status:** Implemented and verified on a live local Kind cluster (`eventflow`, `kind v0.33.0`, `kindest/node:v1.37.0`). Full E2E pipeline, self-healing on Pod deletion, and PVC persistence passed. Ready for developer review.
+- **Git:** No commit or push was made for Phase 8.
 
-## Phase 7 implementation
+## Phase 8 implementation
 
-- Added `gunicorn==27.0.1` to `backend/requirements.txt`.
-- Made `DEBUG` configurable via `DJANGO_DEBUG` in `backend/config/settings/development.py` (defaulting to `true` for non-Docker local dev, set to `false` in Compose) and added `STATIC_ROOT = BASE_DIR / "staticfiles"` in `backend/config/settings/base.py`.
-- Added multi-stage non-root `backend/Dockerfile` (`python:3.12-slim` → `eventflow-backend:local`, 370 MB, UID/GID 1000 `eventflow`, Gunicorn default command, shared across `migrate`, `backend`, `outbox-relay`, and `notification-worker`) and `backend/.dockerignore`.
-- Added multi-stage non-root `frontend/Dockerfile` (`node:22-alpine` → `nginx:1.27-alpine`, `eventflow-frontend:local`, 74.1 MB, user `nginx` listening on `8080`), `frontend/nginx.conf` (SPA fallback, `/healthz`, dynamic DNS resolver proxying `/api/` to `http://backend:8000`), and `frontend/.dockerignore`.
-- Added root `compose.yaml` with user-defined bridge network `eventflow` and persistent named volumes `postgres_data` and `kafka_data`:
-  - `postgres` (`postgres:16-alpine`), internal only, `pg_isready` health check.
-  - `redis` (`redis:7-alpine`), internal only, `--save "" --appendonly no` (matches ephemeral 30s cache + 60s rate-limit role), `redis-cli ping` health check.
-  - `kafka` (`apache/kafka:4.4.0`), single-node KRaft, dual listeners (`INTERNAL://kafka:9092`, `EXTERNAL://localhost:9094`), `kafka_data:/var/lib/kafka/data`, internal only, API-versions health check.
-  - `kafka-init` (`apache/kafka:4.4.0`), one-shot idempotent topic creation (`notification.events`, 3 partitions).
-  - `migrate` (`eventflow-backend:local`), one-shot `python manage.py migrate --noinput` gated on healthy `postgres` so no services race migrations.
-  - `backend` (`eventflow-backend:local`), Gunicorn on `127.0.0.1:8000:8000`, `/api/health/` Python probe.
-  - `outbox-relay` (`eventflow-backend:local`), `python manage.py relay_outbox`.
-  - `notification-worker` (`eventflow-backend:local`), `python manage.py run_notification_worker` (`--mode all`, scalable without `container_name`).
-  - `frontend` (`eventflow-frontend:local`), Nginx on `127.0.0.1:8080:8080`, `/healthz` probe.
-- Added `.env.compose.example` and `docs/docker.md`; updated `README.md`, `docs/architecture.md`, and `AGENTS.md`.
+- Added `infrastructure/kubernetes/kind-config.yaml` (single control-plane node).
+- Added plain Kubernetes YAML manifests under `infrastructure/kubernetes/base/` (applied via Kustomize):
+  - `namespace.yaml` (`eventflow` namespace).
+  - `configmap.yaml` (`eventflow-config`: non-sensitive Django, DB, Redis, Kafka, outbox, email, and worker settings).
+  - `secret.example.yaml` (template only; excluded from `kustomization.yaml`; real `infrastructure/kubernetes/**/secret.yaml` files are Git-ignored).
+  - `postgres.yaml` (`StatefulSet` + `1Gi` `ReadWriteOnce` PVC + `ClusterIP` Service `postgres:5432`, `PGDATA=/var/lib/postgresql/data/pgdata`).
+  - `redis.yaml` (ephemeral `Deployment` + `ClusterIP` Service `redis:6379`, `--save "" --appendonly no`, non-root UID `999`).
+  - `kafka.yaml` (single-node KRaft `StatefulSet` + `1Gi` `ReadWriteOnce` PVC + `ClusterIP` Service `kafka:9092`, non-root UID `1000` with `fsGroup: 1000`, `KAFKA_LOG_DIRS=/var/lib/kafka/data/kraft-logs`).
+  - `kafka-init-job.yaml` (Job `eventflow-kafka-init`, waits for `kafka:9092` then creates `notification.events` with 3 partitions idempotently).
+  - `migration-job.yaml` (Job `eventflow-migrate`, waits for PostgreSQL then runs `python manage.py migrate --noinput`).
+  - `backend.yaml` (Deployment + `ClusterIP` Service `backend:8000`, `wait-for-dependencies` initContainer, HTTP probes with `Host: backend` to preserve strict `DJANGO_ALLOWED_HOSTS`).
+  - `outbox-relay.yaml` (Deployment with `wait-for-dependencies` initContainer, process liveness probe on `/proc/1/cmdline`, no Service).
+  - `notification-worker.yaml` (Deployment with 1 replica, `wait-for-dependencies` initContainer, process liveness probe on `/proc/1/cmdline`, no Service).
+  - `frontend.yaml` (`frontend-nginx-config` ConfigMap overriding Docker's `127.0.0.11` resolver with `proxy_pass http://backend:8000;` + Deployment + `ClusterIP` Service `frontend:8080`, non-root UID `101`).
+  - `kustomization.yaml`.
+- Added `infrastructure/kubernetes/**/secret.yaml` to `.gitignore`.
+- Added beginner-friendly `docs/kubernetes.md`; updated `README.md`, `docs/architecture.md`, and `AGENTS.md`.
 
 ## Verification results
 
-- Baseline before Phase 7 edits: Frontend **12/12** passed; backend unit subset **19/19** passed.
-- `docker compose config --quiet`: passed.
-- `docker compose build`: built `eventflow-backend:local` (370 MB) and `eventflow-frontend:local` (74.1 MB) cleanly.
-- `docker compose up -d`: all dependencies (`postgres`, `redis`, `kafka`, `kafka-init`, `migrate`, `backend`, `outbox-relay`, `notification-worker`, `frontend`) started in order and became healthy (`migrate` and `kafka-init` exited `0`).
-- Non-root user check: `backend`, `outbox-relay`, `notification-worker` run as `eventflow`; `frontend` runs as `nginx`; `kafka` runs as `appuser`.
-- Nginx checks: `/healthz` → `ok`; `/api/health/` → `{"status": "ok", "database": "ok", "redis": "ok"}`; `/notifications` SPA fallback → HTTP `200`.
-- Full E2E flow via `http://127.0.0.1:8080/api/`: registered user → JWT → created tenant → issued API key → created notification (`pending`) → outbox event `published` (`attempts=1`) → Kafka → worker → `NotificationDelivery` `delivered` (`console-...`, `attempts=1`) → `Notification.status == "delivered"` and summary `delivered=1`.
-- Restart persistence check: restarted `postgres`, `kafka`, `backend`, `outbox-relay`, and `notification-worker`; DB counts (`1` notification, `1` published outbox event, `1` delivered record) and Kafka consumer group offset (`CURRENT-OFFSET=1`, `LAG=0`) persisted cleanly.
-- Full backend test suite inside Compose container (read-only bind mount of `./backend` against real Compose PostgreSQL 16, Redis 7, and Kafka 4.4.0 with `EVENTFLOW_REDIS_INTEGRATION=1` and `EVENTFLOW_KAFKA_INTEGRATION=1`): **86 passed, 0 skipped**.
-- Frontend tests: **12 passed** (Vitest) and Vite production build succeeded inside `frontend/Dockerfile`.
-- Note on `notification-worker` startup vs Kafka restart: if Kafka restarts concurrently, the worker exits on `KafkaConnectionError`/`KafkaTimeoutError` and `restart: unless-stopped` reconnects cleanly once Kafka is ready.
+- `kubectl kustomize infrastructure/kubernetes/base`: rendered cleanly.
+- Kind cluster `eventflow` created with `kind v0.33.0` (`kindest/node:v1.37.0`).
+- Loaded local images into Kind (`eventflow-backend:local` and `eventflow-frontend:local` via `kind load docker-image`; `postgres:16-alpine`, `redis:7-alpine`, and `apache/kafka:4.4.0` imported via `ctr --namespace=k8s.io images import --platform linux/amd64 -` due to Docker's multi-arch `containerd-snapshotter` digest check).
+- Created random local `eventflow-secrets` via `kubectl create secret generic`.
+- `kubectl apply -k infrastructure/kubernetes/base`:
+  - `job.batch/eventflow-migrate`: `Complete 1/1` (`19s`).
+  - `job.batch/eventflow-kafka-init`: `Complete 1/1` (`52s`).
+  - PVCs `postgres-data-postgres-0` and `kafka-data-kafka-0`: both `Bound` (`1Gi`, `RWO`, StorageClass `standard`).
+  - All 7 long-running Pods (`postgres-0`, `kafka-0`, `redis`, `backend`, `outbox-relay`, `notification-worker`, `frontend`): `1/1 Running` (`0` restarts after probe `Host: backend` fix).
+- End-to-end test via `kubectl port-forward -n eventflow svc/frontend 18080:8080`:
+  - `/healthz` → `ok`, `/api/health/` → `{"status": "ok", "database": "ok", "redis": "ok"}`, `/notifications` SPA fallback → HTTP `200`.
+  - Registered user → JWT → tenant → API key → created notification `7318aae0-15d7-4aac-bf0f-e8aac02ff9cd` (`pending`) → outbox `821414ac-3d98-4323-8841-ad72d8d61f90` (`published`, `attempts=1`) → Kafka → worker → `NotificationDelivery` (`delivered`, `console-8288d18d-237c-46a3-87c1-d249d85da3ec`, `attempts=1`) → `Notification.status == "delivered"`, summary `delivered=1`.
+- Self-healing & PVC persistence test: deleted `postgres-0`, `kafka-0`, and `notification-worker`; Kubernetes recreated all three cleanly (`1/1 Running`, `0` restarts). Database counts (`1` notification, `1` published outbox, `1` delivered record) and Kafka consumer group offset (`partition 0: CURRENT-OFFSET=1, LOG-END-OFFSET=1, LAG=0`) persisted intact.
+- Issue caught and fixed during deployment: kubelet HTTP probes send the Pod IP as `Host`, causing Django `400 DisallowedHost`; added `httpHeaders: [{ name: Host, value: backend }]` to `backend.yaml` probes rather than weakening `DJANGO_ALLOWED_HOSTS`.
+- Existing Docker Compose volumes (`eventflow_postgres_data`, `eventflow_kafka_data`) were untouched.
+- Kind cluster `eventflow` is left running for developer review.
 
 ## Known limitations
 
-- Single-node Kafka (`replication-factor=1`) provides no broker replication durability.
-- Compose uses local placeholder defaults (`EMAIL_PROVIDER=console`, plaintext Kafka internal listener, HTTP only); not production TLS/secret configuration.
-- `backend/requirements.txt` now pins `gunicorn==27.0.1` for the container image; non-Docker local dev still uses `manage.py runserver`.
-- Django admin static files are not served by Gunicorn when `DJANGO_DEBUG=false` (Swagger UI `/api/docs/` uses CDN assets; React dashboard is served by Nginx).
-- No Kubernetes, Kind, Helm, Terraform, Argo CD, or AWS resources were introduced.
+- Single control-plane Kind node, single-replica PostgreSQL, and single-node KRaft Kafka (`replication-factor=1`).
+- Worker liveness probes verify process presence only (`/proc/1/cmdline`); deep lag/throughput metrics arrive in Phase 12.
+- Plaintext internal Kafka, HTTP only, and `EMAIL_PROVIDER=console` for local development.
+- No Helm, HPA, KEDA, Argo CD, Ingress controller, or AWS resources were introduced.
 
 ## Next task
 
-Developer review of Phase 7. Do not begin Phase 8 (Kubernetes and Kind) without approval.
+Developer review of Phase 8. Do not begin Phase 9 (Helm and Autoscaling) without approval.

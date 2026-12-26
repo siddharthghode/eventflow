@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 7 — Docker and Docker Compose containerization. Phases 0 through 6 were completed and committed (`5a3de66` for Phase 6) before this phase.
+**Current phase:** Phase 8 — Local Kubernetes deployment on Kind using plain YAML manifests. Phases 0 through 7 were completed and committed (`22875f5` for Phase 7) before this phase.
 
 ## Implemented in Phase 1
 
@@ -249,6 +249,22 @@ docker compose ps
 
 Open `http://127.0.0.1:8080` for the React dashboard (proxying `/api/` to Gunicorn) or `http://127.0.0.1:8000/api/docs/` for Swagger UI. Stop cleanly with `docker compose down` (keeps data). Avoid `docker compose down -v` unless you intend to delete all local PostgreSQL and Kafka volumes. Full guide: [docs/docker.md](docs/docker.md).
 
+## Run on local Kubernetes with Kind (Phase 8)
+
+Plain Kubernetes manifests (with Kustomize) live under `infrastructure/kubernetes/`:
+
+```bash
+kind create cluster --name eventflow --config infrastructure/kubernetes/kind-config.yaml
+kind load docker-image eventflow-backend:local --name eventflow
+kind load docker-image eventflow-frontend:local --name eventflow
+# Load postgres:16-alpine, redis:7-alpine, apache/kafka:4.4.0 (see docs/kubernetes.md)
+# Create secret "eventflow-secrets" in namespace "eventflow" (see docs/kubernetes.md)
+kubectl apply -k infrastructure/kubernetes/base
+kubectl port-forward -n eventflow svc/frontend 8080:8080
+```
+
+Full beginner-friendly Kubernetes guide: [docs/kubernetes.md](docs/kubernetes.md).
+
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
@@ -258,8 +274,8 @@ Open `http://127.0.0.1:8080` for the React dashboard (proxying `/api/` to Gunico
 5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test completed and verified.
 6. **Phase 5 — Transactional outbox:** completed and committed (`6fe100e`).
 7. **Phase 6 — Workers and reliability:** completed and committed (`5a3de66`).
-8. **Phase 7 — Docker and Compose:** multi-stage Dockerfiles, Gunicorn API, non-root Nginx SPA + `/api/` proxy, KRaft Kafka, Redis, Postgres, one-shot `migrate` & `kafka-init`, health checks, named volumes, full E2E tested; ready for developer review.
-9. **Phases 8–9 — Kubernetes, Helm, and autoscaling.**
+8. **Phase 7 — Docker and Compose:** completed and committed (`22875f5`).
+9. **Phase 8 — Kubernetes and Kind:** plain YAML manifests in `infrastructure/kubernetes/base/`, StatefulSets + PVCs (`postgres`, `kafka`), Jobs (`migrate`, `kafka-init`), Deployments (`redis`, `backend`, `outbox-relay`, `notification-worker`, `frontend`), E2E & self-healing verified; ready for developer review.
 10. **Phases 10–12 — CI/CD, GitOps, and observability.**
 11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
 12. **Phase 15 — Scaling and load testing.**

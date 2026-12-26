@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notification-worker
+  namespace: eventflow
+  labels:
+    app: notification-worker
+    app.kubernetes.io/part-of: eventflow
+spec:
+  # Keep 1 replica in Phase 8; HPA/KEDA autoscaling is planned for Phase 9.
+  replicas: 1
+  selector:
+    matchLabels:
+      app: notification-worker
+  template:
+    metadata:
+      labels:
+        app: notification-worker
+        app.kubernetes.io/part-of: eventflow
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-dependencies
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          command:
+            - python
+            - -c
+            - |
+              import os, time, psycopg, redis
+              from kafka import KafkaAdminClient
+              while True:
+                  try:
+                      with psycopg.connect(
+                          dbname=os.environ["DATABASE_NAME"],
+                          user=os.environ["DATABASE_USER"],
+                          password=os.environ["DATABASE_PASSWORD"],
+                          host=os.environ["DATABASE_HOST"],
+                          port=os.environ["DATABASE_PORT"],
+                          connect_timeout=3,
+                      ) as conn:
+                          with conn.cursor() as cur:
+                              cur.execute("SELECT 1 FROM notifications_notificationdelivery LIMIT 1")
+                      redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=2).ping()
+                      admin = KafkaAdminClient(
+                          bootstrap_servers=[os.environ["KAFKA_BOOTSTRAP_SERVERS"]],
+                          request_timeout_ms=3000,
+                          bootstrap_timeout_ms=3000,
+                      )
+                      topics = admin.list_topics()
+                      admin.close()
+                      if os.environ["KAFKA_NOTIFICATION_TOPIC"] not in topics:
+                          raise RuntimeError("Kafka topic not created yet")
+                      print("Database schema, Redis, and Kafka topic are ready.")
+                      break
+                  except Exception as exc:
+                      print(f"Waiting for dependencies: {exc}")
+                      time.sleep(2)
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: notification-worker
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "run_notification_worker"]
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          # Background worker has no HTTP port; verify PID 1 is still the worker command.
+          # Deep lag/delivery metrics are planned for Phase 12 (Prometheus/Grafana).
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import sys; sys.exit(0 if b'run_notification_worker' in open('/proc/1/cmdline','rb').read() else 1)"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

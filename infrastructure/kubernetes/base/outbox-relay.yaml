@@ -1,0 +1,98 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: outbox-relay
+  namespace: eventflow
+  labels:
+    app: outbox-relay
+    app.kubernetes.io/part-of: eventflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: outbox-relay
+  template:
+    metadata:
+      labels:
+        app: outbox-relay
+        app.kubernetes.io/part-of: eventflow
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-dependencies
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          command:
+            - python
+            - -c
+            - |
+              import os, time, psycopg
+              from kafka import KafkaAdminClient
+              while True:
+                  try:
+                      with psycopg.connect(
+                          dbname=os.environ["DATABASE_NAME"],
+                          user=os.environ["DATABASE_USER"],
+                          password=os.environ["DATABASE_PASSWORD"],
+                          host=os.environ["DATABASE_HOST"],
+                          port=os.environ["DATABASE_PORT"],
+                          connect_timeout=3,
+                      ) as conn:
+                          with conn.cursor() as cur:
+                              cur.execute("SELECT 1 FROM notifications_outboxevent LIMIT 1")
+                      admin = KafkaAdminClient(
+                          bootstrap_servers=[os.environ["KAFKA_BOOTSTRAP_SERVERS"]],
+                          request_timeout_ms=3000,
+                          bootstrap_timeout_ms=3000,
+                      )
+                      topics = admin.list_topics()
+                      admin.close()
+                      if os.environ["KAFKA_NOTIFICATION_TOPIC"] not in topics:
+                          raise RuntimeError("Kafka topic not created yet")
+                      print("Database schema and Kafka topic are ready.")
+                      break
+                  except Exception as exc:
+                      print(f"Waiting for dependencies: {exc}")
+                      time.sleep(2)
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: outbox-relay
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "relay_outbox"]
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          # Background worker has no HTTP port; verify PID 1 is still the relay command.
+          # Deep health/throughput monitoring is planned for Phase 12 (Prometheus/Grafana).
+          livenessProbe:
+            exec:
+              command: ["python", "-c", "import sys; sys.exit(0 if b'relay_outbox' in open('/proc/1/cmdline','rb').read() else 1)"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

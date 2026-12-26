@@ -1,0 +1,65 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eventflow-kafka-init
+  namespace: eventflow
+  labels:
+    app: kafka-init
+    app.kubernetes.io/part-of: eventflow
+spec:
+  backoffLimit: 5
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        app: kafka-init
+        app.kubernetes.io/part-of: eventflow
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-kafka
+          image: apache/kafka:4.4.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 >/dev/null 2>&1; do
+                echo "Waiting for Kafka at kafka:9092..."
+                sleep 2
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+      containers:
+        - name: create-topic
+          image: apache/kafka:4.4.0
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: KAFKA_NOTIFICATION_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: eventflow-config
+                  key: KAFKA_NOTIFICATION_TOPIC
+          command:
+            - /bin/sh
+            - -c
+            - |
+              /opt/kafka/bin/kafka-topics.sh \
+                --bootstrap-server kafka:9092 \
+                --create --if-not-exists \
+                --topic "$KAFKA_NOTIFICATION_TOPIC" \
+                --partitions 3 \
+                --replication-factor 1
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false

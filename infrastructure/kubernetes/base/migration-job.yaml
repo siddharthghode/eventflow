@@ -1,0 +1,76 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eventflow-migrate
+  namespace: eventflow
+  labels:
+    app: migrate
+    app.kubernetes.io/part-of: eventflow
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 180
+  template:
+    metadata:
+      labels:
+        app: migrate
+        app.kubernetes.io/part-of: eventflow
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-postgres
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          command:
+            - python
+            - -c
+            - |
+              import os, time, psycopg
+              while True:
+                  try:
+                      with psycopg.connect(
+                          dbname=os.environ["DATABASE_NAME"],
+                          user=os.environ["DATABASE_USER"],
+                          password=os.environ["DATABASE_PASSWORD"],
+                          host=os.environ["DATABASE_HOST"],
+                          port=os.environ["DATABASE_PORT"],
+                          connect_timeout=3,
+                      ):
+                          print("PostgreSQL is ready.")
+                          break
+                  except Exception as exc:
+                      print(f"Waiting for PostgreSQL: {exc}")
+                      time.sleep(2)
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: migrate
+          image: eventflow-backend:local
+          imagePullPolicy: IfNotPresent
+          command: ["python", "manage.py", "migrate", "--noinput"]
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: eventflow-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

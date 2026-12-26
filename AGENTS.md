@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 7 — Docker and Docker Compose.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 6 were implemented, tested, verified, and committed (`5a3de66` for Phase 6) before Phase 7 began.
+- Current phase: Phase 8 — Local Kubernetes deployment on Kind.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 7 were implemented, tested, verified, and committed (`22875f5` for Phase 7) before Phase 8 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -270,6 +270,7 @@ eventflow/
 - Configure Secrets safely.
 - Deploy and test application services.
 - Verify scaling and self-healing.
+- **Verified in this repository:** `infrastructure/kubernetes/kind-config.yaml` and `infrastructure/kubernetes/base/` (Namespace, ConfigMap, `secret.example.yaml`, StatefulSets+PVCs for `postgres` and KRaft `kafka`, Jobs for `eventflow-migrate` and `eventflow-kafka-init`, Deployments for `redis`, `backend`, `outbox-relay`, `notification-worker`, `frontend` with K8s Nginx ConfigMap override, ClusterIP Services, Kustomize). Full E2E flow, pod deletion self-healing, and PVC persistence verified on Kind `v0.33.0` (`kindest/node:v1.37.0`). See `docs/kubernetes.md`. Ready for developer review.
 
 ### Phase 9 — Helm and Autoscaling
 
@@ -410,14 +411,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 7 — Docker and Docker Compose.
+Current phase: Phase 8 — Local Kubernetes deployment on Kind.
 
-Last verified completed phases: Phases 0–6 completed and committed (`5a3de66` for Phase 6).
+Last verified completed phases: Phases 0–7 completed and committed (`22875f5` for Phase 7).
 
-Phase 7 status: multi-stage non-root `backend/Dockerfile` (`eventflow-backend:local`, 370 MB, Python 3.12-slim + Gunicorn 27.0.1), multi-stage non-root `frontend/Dockerfile` (`eventflow-frontend:local`, 74.1 MB, Node 22-alpine + Nginx 1.27-alpine), `frontend/nginx.conf`, root `compose.yaml`, `.env.compose.example`, and `docs/docker.md` are implemented and verified. Full E2E flow via Nginx proxy (`http://127.0.0.1:8080/api/...`) delivered a notification through PostgreSQL → Outbox → Relay → Kafka → Notification Worker → Console email → `delivered` status. Restart persistence of PostgreSQL rows and Kafka consumer group offsets was verified. See `docs/progress.md` and `docs/docker.md`. Ready for developer review; no commit or push was made for Phase 7.
+Phase 8 status: Kind cluster `eventflow` (`kind v0.33.0`, `kindest/node:v1.37.0`, single control-plane) and plain YAML manifests under `infrastructure/kubernetes/base/` (managed via Kustomize) are implemented and verified. All 5 local images (`eventflow-backend:local`, `eventflow-frontend:local`, `postgres:16-alpine`, `redis:7-alpine`, `apache/kafka:4.4.0`) were loaded into Kind with `imagePullPolicy: IfNotPresent`. Full E2E delivery via `kubectl port-forward svc/frontend`, self-healing on Pod deletion, and PVC persistence are verified. See `docs/kubernetes.md` and `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 8.
 
-Non-Docker local dev remains supported (`backend/.env`, `backend/venv`, `./scripts/kafka-local.sh`). Inside Compose, Kafka is `kafka:9092` (host optional listener `localhost:9094`). Redis intentionally disables persistence (`--save "" --appendonly no`) because it stores only ephemeral cache (30s) and rate-limit windows (60s). `postgres_data` and `kafka_data` are persistent named volumes.
+`frontend.yaml` mounts a `frontend-nginx-config` ConfigMap overriding Docker's `127.0.0.11` resolver with `proxy_pass http://backend:8000;`. `backend.yaml` probes send `Host: backend` so strict `DJANGO_ALLOWED_HOSTS` remains intact. Real `infrastructure/kubernetes/**/secret.yaml` files are Git-ignored.
 
-Do not begin Phase 8 until the developer reviews and approves Phase 7. No Kubernetes, Kind, Helm, Terraform, Argo CD, Celery, RabbitMQ, or AWS resources were introduced.
+Do not begin Phase 9 until the developer reviews and approves Phase 8. No Helm, HPA, KEDA, Argo CD, Ingress controller, managed databases/Kafka, or AWS resources were introduced.
 
-Next task: developer review of the Phase 7 implementation and verification.
+Next task: developer review of the Phase 8 implementation and verification.
