@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 4 — Apache Kafka integration. Phase 0 through Phase 3 were completed and verified before this phase.
+**Current phase:** Phase 5 — Transactional Outbox Pattern. Phases 0 through 4 were completed and verified before this phase.
 
 ## Implemented in Phase 1
 
@@ -21,7 +21,7 @@ EventFlow is a multi-tenant notification API and dashboard project built phase b
 - Atomic fixed-window notification creation limit, 60 per tenant per 60 seconds by default.
 - PostgreSQL fallback for summary cache failures; notification creation returns `503` if Redis rate limiting is unavailable.
 
-Notification records start in `pending`. The API does not send email. The Phase 4 Kafka foundation publishes and consumes test events through management commands. The notification API does not publish events; the transactional outbox and asynchronous workers are planned later.
+Notification records start in `pending`. In Phase 5, creating a notification atomically stores both the `Notification` and an `OutboxEvent` in PostgreSQL inside one transaction. The API never publishes directly to Kafka. A separate relay command (`manage.py relay_outbox`) polls pending outbox rows, publishes them to Kafka with retries and locking, and marks them `published` after broker acknowledgement. Email delivery workers are planned for Phase 6.
 
 ## Technology
 
@@ -196,7 +196,26 @@ docker exec -it eventflow-kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --from-beginning --property print.key=true
 ```
 
-Kafka configuration is in `backend/.env.example`. Local broker, topic, producer, and consumer details and current delivery limitations are in [docs/architecture.md](docs/architecture.md).
+Kafka configuration and outbox relay settings are in `backend/.env.example`.
+
+## Transactional outbox relay (Phase 5)
+
+Start PostgreSQL and Kafka (`./scripts/kafka-local.sh start`), then from `backend/` using the virtualenv that has `kafka-python` (`venv/bin/python`):
+
+```bash
+# Run the outbox relay (use --once to process a single batch and exit)
+venv/bin/python manage.py relay_outbox
+
+# Inspect pending or failed outbox events (no sensitive message content shown)
+venv/bin/python manage.py manage_outbox --status pending
+venv/bin/python manage.py manage_outbox --status failed
+
+# Manually requeue failed events (keeps the same event_id)
+venv/bin/python manage.py manage_outbox --retry-id <outbox-uuid>
+venv/bin/python manage.py manage_outbox --retry-failed --limit 20
+```
+
+See [docs/architecture.md](docs/architecture.md) for the dual-write problem, locking (`SELECT ... FOR UPDATE SKIP LOCKED`), stale claim recovery, retry backoff, and at-least-once delivery guarantees.
 
 ## Development roadmap
 
@@ -204,8 +223,8 @@ Kafka configuration is in `backend/.env.example`. Local broker, topic, producer,
 2. **Phase 1 — Django REST API and PostgreSQL:** implemented and verified.
 3. **Phase 2 — React dashboard:** completed and reviewed by the developer.
 4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting completed and verified.
-5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test passed; awaiting developer review.
-6. **Phase 5 — Transactional outbox:** atomically persist events and relay them reliably.
+5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test completed and verified.
+6. **Phase 5 — Transactional outbox:** `OutboxEvent` model, atomic API transaction, `relay_outbox`, `manage_outbox`, concurrency/unit/E2E tests passed; ready for developer review.
 7. **Phase 6 — Workers and reliability:** email delivery, retries, and dead-letter handling.
 8. **Phase 7 — Docker and Compose.**
 9. **Phases 8–9 — Kubernetes, Helm, and autoscaling.**

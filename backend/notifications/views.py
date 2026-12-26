@@ -5,7 +5,7 @@ from math import ceil
 
 import redis
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -24,6 +24,7 @@ from notifications.serializers import (
     NotificationSerializer,
     NotificationSummarySerializer,
 )
+from notifications.services import create_notification_with_outbox
 from tenants.permissions import TenantContextPermission
 
 logger = logging.getLogger(__name__)
@@ -109,13 +110,12 @@ class NotificationListCreateView(APIView):
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
         try:
-            with transaction.atomic():
-                notification = Notification.objects.create(
-                    tenant=request.tenant,
-                    **payload,
-                    idempotency_key=idempotency_key,
-                    request_hash=request_hash,
-                )
+            notification = create_notification_with_outbox(
+                tenant=request.tenant,
+                **payload,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
+            )
         except IntegrityError:
             notification = Notification.objects.filter(
                 tenant=request.tenant,

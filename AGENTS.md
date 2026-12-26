@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 4 — Apache Kafka integration.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 3 were implemented, tested, and marked complete by the developer before Phase 4 began.
+- Current phase: Phase 5 — Transactional Outbox Pattern.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 4 were implemented, tested, and verified before Phase 5 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -241,6 +241,7 @@ eventflow/
 - Save notification and event atomically.
 - Implement outbox relay.
 - Implement reliable event publishing.
+- **Verified in this repository:** `OutboxEvent` model and migration (`notifications/0002_outboxevent.py`), atomic `create_notification_with_outbox` service, `relay_outbox` and `manage_outbox` management commands, `FOR UPDATE SKIP LOCKED` claiming, stale lock recovery, exponential backoff with bounded jitter, sanitized errors, unit/concurrency tests, and real PostgreSQL + Kafka E2E test passed. See `docs/progress.md`. Ready for developer review.
 
 ### Phase 6 — Notification Workers and Reliability
 
@@ -407,14 +408,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 4 — Apache Kafka integration.
+Current phase: Phase 5 — Transactional Outbox Pattern.
 
-Last verified completed phase: Phase 3 — Redis integration (developer marked complete and checked). Phases 0–2 are completed and reviewed as recorded in earlier project history.
+Last verified completed phases: Phases 0–4 completed and verified in prior project history.
 
-Phase 4 status: local Apache Kafka 4.4.0 in KRaft mode, event schema, producer/consumer management commands, and unit/integration tests are implemented. The real broker integration test and documented publish/consume command workflow passed. The full suite passed (52 tests) with real Kafka, PostgreSQL, and Redis; it also passed without Kafka (48 tests with optional Redis/Kafka integration classes skipped). Results and limitations are in `docs/progress.md`. Awaiting developer review; no commit or push was made for Phase 4.
+Phase 5 status: `OutboxEvent` model, migration `notifications/0002_outboxevent.py`, atomic notification+outbox service layer, `relay_outbox` and `manage_outbox` management commands, concurrency locking (`FOR UPDATE SKIP LOCKED`), stale processing recovery, retry backoff with bounded jitter, and unit/concurrency/end-to-end tests are implemented and tested. Full suite passed with real PostgreSQL 18.7 and real Apache Kafka 4.4.0 (**65 passed, 1 skipped** for Redis integration); routine suite without Kafka also passed (**63 passed, 3 skipped**). `0002_outboxevent` is applied to the local `eventflow` PostgreSQL database. Results, commands, and limitations are in `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 5.
 
-The notification API still writes only to PostgreSQL. The management command publisher is a separate development path; PostgreSQL save and Kafka publish are not claimed to be atomic. Phase 5 transactional outbox is still required for reliable database-to-Kafka delivery.
+The notification HTTP API persists `Notification` and `OutboxEvent` atomically in PostgreSQL and never publishes directly to Kafka. Publishing is **at-least-once** with stable `event_id` (`outbox.id == payload["event_id"]`); consumers must be idempotent. Note: `kafka-python==3.0.13` is installed in `backend/venv` (not `backend/.venv`).
 
-Do not begin Phase 5 until the developer reviews and approves Phase 4. No Celery, notification delivery workers, Docker Compose, Kubernetes, or AWS resources were introduced.
+Do not begin Phase 6 until the developer reviews and approves Phase 5. No email delivery, dead-letter Kafka topic, Celery, Debezium, Kafka Connect, Docker Compose, Kubernetes, or AWS resources were introduced.
 
-Next task: developer review of the Phase 4 implementation and verification.
+Next task: developer review of the Phase 5 implementation and verification.

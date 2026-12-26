@@ -2,36 +2,83 @@
 
 ## Current system architecture
 
-Django REST authenticates users with JWT and client applications with tenant-bound API keys. Tenant membership or the key’s stored tenant resolves `request.tenant` before tenant-scoped notification views run. PostgreSQL remains the source of truth for users, memberships, hashed API keys, and notifications. The notification HTTP API does not publish to Kafka in Phase 4.
+Django REST authenticates users with JWT and client applications with tenant-bound API keys. Tenant membership or the key’s stored tenant resolves `request.tenant` before tenant-scoped notification views run. PostgreSQL remains the source of truth for users, memberships, hashed API keys, notifications, and transactional outbox events.
 
 Redis-compatible Redis/Valkey supports a short-lived tenant summary count cache and an atomic per-tenant notification-create rate limiter. Redis does not store credentials, JWTs, API key plaintext, or notification content.
 
-Phase 4 adds a single-node KRaft Kafka broker and a development publisher/consumer path. The Django management command publishes a safe sample event; a separate management command validates and displays events. The API does not perform a database/Kafka dual write. A transactional outbox remains Phase 5.
+Phase 4 adds a single-node KRaft Kafka broker and development publisher/consumer commands. Phase 5 adds the transactional outbox (`OutboxEvent`), atomic notification + outbox creation inside one PostgreSQL transaction, and the `relay_outbox` management command that claims pending rows with `SELECT ... FOR UPDATE SKIP LOCKED`, publishes them to Kafka with retries and exponential backoff, and recovers stale `processing` claims. The notification HTTP API never publishes directly to Kafka.
 
 ```mermaid
 flowchart LR
     Dashboard[React dashboard] -->|JWT + X-Tenant-ID| API[Django REST API]
     Client[Client application] -->|Tenant API key| API
-    API -->|authorized writes and source-of-truth reads| DB[(PostgreSQL)]
+    API -->|single DB transaction: Notification + OutboxEvent| DB[(PostgreSQL)]
     API -->|tenant summary count cache| Cache[(Redis / Valkey)]
     API -->|atomic create rate limit| Rate[(Redis / Valkey)]
-    Publisher[manage.py publish_test_event] -->|keyed by tenant UUID| Kafka[(Kafka KRaft)]
+    Relay[manage.py relay_outbox] -->|claim FOR UPDATE SKIP LOCKED| DB
+    Relay -->|keyed by tenant UUID, acks=all| Kafka[(Kafka KRaft)]
     Kafka -->|explicitly committed offsets| Consumer[manage.py consume_events]
-    API -. Phase 5: DB transaction .-> Outbox[Transactional outbox]
-    Outbox -. Phase 5: publish .-> Kafka
     Kafka -. Phase 6: consume .-> Workers[Notification workers]
     Workers -. Phase 6: deliver .-> SES[AWS SES]
 ```
 
-The local Kafka foundation is implemented. The transactional outbox, notification workers, SES delivery, and observability remain future phases.
+Notification workers, SES delivery, dead-letter handling, and observability remain future phases.
 
 ## Notification lifecycle
 
 1. A caller submits a notification with either a tenant API key or a JWT and `X-Tenant-ID`, plus an `Idempotency-Key`.
 2. Authentication and `TenantContextPermission` resolve the authorized tenant. The API ignores a caller’s tenant selector for API-key scope and rejects a JWT tenant that is not a membership.
 3. A Redis Lua script atomically consumes one create-rate token for the resolved tenant. If the limit is exhausted, the API returns `429` and `Retry-After`. If Redis is unavailable, it returns `503` and does not write a notification (fail closed).
-4. PostgreSQL’s unique `(tenant, idempotency_key)` constraint remains the concurrency guard. Exact request replays return the prior record; reusing the key for different content returns `409`.
-5. A new notification is committed to PostgreSQL. A post-commit signal invalidates that tenant’s cached count summary. Notification responses still come from PostgreSQL.
+4. `create_notification_with_outbox` opens a single PostgreSQL transaction, inserts the `Notification`, and inserts its matching `OutboxEvent` (using the version 1 Kafka schema with `event_id == outbox_event.id` and `partition_key == str(tenant.id)`). If either insert fails, both roll back and no `on_commit` cache invalidation fires.
+5. PostgreSQL’s unique `(tenant, idempotency_key)` constraint remains the concurrency guard. Exact request replays return the prior record (`200 OK`) without creating a duplicate notification or outbox event; reusing the key for different content returns `409`. A partial unique constraint on `("event_type", "aggregate_id")` for `notification.created` adds database-level defense against duplicate outbox rows.
+6. After commit, a signal invalidates that tenant’s cached count summary. Notification responses still come from PostgreSQL.
+7. Independently, `manage.py relay_outbox` polls due `pending` outbox rows, claims a batch inside a short transaction, publishes to Kafka outside any DB transaction, and marks each row `published` after broker acknowledgement.
+
+## Transactional outbox design
+
+### The dual-write problem
+
+If the API writes a `Notification` to PostgreSQL and then calls Kafka directly, two failure modes arise:
+- PostgreSQL commits, then Kafka is down or the API crashes before publishing — the notification exists in the database forever with no event emitted.
+- Kafka receives the message, then PostgreSQL rolls back — consumers receive an event for a notification that does not exist.
+
+A single database transaction solves this by writing both the business record (`Notification`) and the event intent (`OutboxEvent`) to PostgreSQL atomically. A separate relay process later publishes committed rows to Kafka.
+
+### Outbox schema and privacy
+
+`OutboxEvent` lives in the `notifications` app (`notifications_outboxevent`) and is never exposed via public HTTP APIs:
+- Primary key `id` (UUID) equals `payload["event_id"]` so event IDs stay stable across every retry and manual requeue.
+- `tenant` FK and `partition_key` (`str(tenant.id)`) preserve tenant isolation and per-tenant Kafka partition ordering.
+- `aggregate_id` holds `notification.id`.
+- `payload` uses the Phase 4 version 1 schema and excludes `recipient`, `subject`, `message`, API keys, and credentials.
+- Partial indexes keep polling (`outbox_pending_poll_idx` on `status='pending'`) and stale recovery (`outbox_processing_lock_idx` on `status='processing'`) fast.
+- `last_error` is sanitized (single-line, truncated, common secret patterns redacted).
+
+### Concurrency, locking, and stale recovery
+
+Multiple relay instances can run safely at the same time using a three-step protocol:
+1. **Claim (short DB transaction):** Recover stale `processing` rows (`locked_at <= now - OUTBOX_LOCK_TIMEOUT_SECONDS`), then select due `pending` rows with `SELECT ... FOR UPDATE SKIP LOCKED`, set `status=processing`, `locked_at=now`, `locked_by=worker_id`, increment `attempts`, and commit immediately. No database locks are held during Kafka network calls.
+2. **Publish (no DB transaction):** Reuse a Kafka producer for the batch, call `publish_notification_event(...)` with `acks=all`, and wait for broker acknowledgement and flush.
+3. **Record outcome (short DB update with fencing):** Update `WHERE id = %s AND status = 'processing' AND locked_by = %s`. If ownership changed because a slow relay exceeded its lease, the relay logs a warning and does not overwrite the newer owner.
+
+If a relay crashes after claiming an event, `recover_stale_processing_events` reclaims it once `locked_at` exceeds `OUTBOX_LOCK_TIMEOUT_SECONDS`. Because `attempts` is incremented on claim, repeated crash loops cannot retry indefinitely and eventually transition to `failed`.
+
+If Kafka producer initialization itself fails, claimed rows are immediately released back to `pending` with backoff instead of waiting for the lock timeout.
+
+### Retry strategy
+
+- Defaults (configurable via `backend/.env`): `OUTBOX_BATCH_SIZE=25`, `OUTBOX_POLL_INTERVAL_SECONDS=1.0`, `OUTBOX_MAX_ATTEMPTS=5`, `OUTBOX_BACKOFF_BASE_SECONDS=2.0`, `OUTBOX_BACKOFF_MAX_SECONDS=60.0`, `OUTBOX_BACKOFF_JITTER_SECONDS=0.5`, `OUTBOX_LOCK_TIMEOUT_SECONDS=60.0`.
+- Transient publish errors reschedule `status=pending` with exponential backoff `min(base * 2^(attempts - 1), max) + uniform(0, jitter)`.
+- Exhausting `OUTBOX_MAX_ATTEMPTS` or hitting a permanent schema `EventValidationError` moves the event to `status=failed`.
+- No Kafka dead-letter topic is introduced in Phase 5. Operators inspect and manually requeue failed events with `manage.py manage_outbox`. Manual requeue resets `status=pending` and `attempts=0` while preserving `id` / `payload["event_id"]`.
+
+### At-least-once delivery and duplicates
+
+This design provides **at-least-once publishing**, **not** exactly-once end-to-end delivery. Duplicate events can happen when:
+- Kafka acknowledges an event, but the relay crashes or PostgreSQL fails before marking the row `published`. After `OUTBOX_LOCK_TIMEOUT_SECONDS`, recovery republishes the event with the same `event_id`.
+- A relay pauses past its lock timeout, another relay reclaims and publishes the row, and the first relay finishes its in-flight send.
+
+Because `event_id` stays constant across all retries, Phase 6 notification workers must be idempotent and deduplicate on `event_id`.
 
 ## Summary endpoint and cache
 
@@ -129,6 +176,6 @@ EVENTFLOW_REDIS_INTEGRATION=1 REDIS_URL=redis://127.0.0.1:6379/15 \
 
 Local development uses Django, PostgreSQL, and Redis/Valkey as separate services. Docker Compose is a later phase. Kubernetes and Helm, followed by Terraform-managed AWS services such as RDS and ElastiCache, remain future work. Credentials should later come from workload secrets, not source files or Redis.
 
-## Future transactional outbox and Kafka flow
+## Future notification workers and delivery flow
 
-When implemented, the API will persist notification and outbox rows in one PostgreSQL transaction. A relay will publish committed events to Kafka. Workers will consume the event, attempt delivery, and update status in PostgreSQL. The relay and workers are not present in the current repository phase.
+In Phase 6, dedicated Kafka consumer workers will consume `notification.created` events from Kafka, deduplicate using `event_id` for idempotent processing, deliver email through AWS SES, update `Notification.status` in PostgreSQL, and handle retries and dead-letter topics. No email delivery or production worker runs in Phase 5.

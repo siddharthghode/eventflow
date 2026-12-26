@@ -71,10 +71,10 @@ def validate_notification_event(event):
     }
 
 
-def create_notification_created_event(tenant_id, notification_id, occurred_at=None):
+def create_notification_created_event(tenant_id, notification_id, occurred_at=None, event_id=None):
     return validate_notification_event(
         {
-            "event_id": str(uuid.uuid4()),
+            "event_id": str(event_id or uuid.uuid4()),
             "event_type": EVENT_TYPE_NOTIFICATION_CREATED,
             "schema_version": EVENT_SCHEMA_VERSION,
             "occurred_at": (occurred_at or timezone.now()).isoformat(),
