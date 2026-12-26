@@ -2,49 +2,69 @@
 
 ## Current position
 
-- **Current phase:** Phase 3 — Redis integration.
-- **Last verified completed phase:** Phase 2 — React dashboard, completed and reviewed by the developer.
-- **Phase 3 status:** Redis/Valkey integration implemented and tested; awaiting developer review.
-- **Git:** No commit or push was made for this phase.
+- **Current phase:** Phase 4 — Apache Kafka integration.
+- **Last verified completed phase:** Phase 3 — Redis integration, completed and checked by the developer.
+- **Phase 4 status:** Implemented and tested, awaiting developer review.
+- **Git:** No commit or push was made for Phase 4.
 
-## Phase 3 implementation
+## Phase 4 implementation
 
-- Configured Django’s built-in Redis cache backend using environment-based `REDIS_URL`, socket connect/read timeouts, and a bounded connection pool.
-- Development settings validate the Redis URL and positive timeout, cache, pool, and rate-limit values at startup. A missing/malformed Redis URL stops development startup clearly; Redis being down after configuration leaves reads on PostgreSQL and causes notification creation to fail closed.
-- Added `GET /api/notifications/summary/`. It caches tenant-scoped numeric status counts for 30 seconds by default. The React overview now calls this once and separately fetches recent notification rows.
-- Centralized the summary key format as `eventflow:notification-summary:v1:tenant:<uuid>`.
-- Added post-commit invalidation on notification create, update, and delete. Cache read/write failures log and fall back to PostgreSQL; invalidation failures log and leave a bounded TTL-stale summary.
-- Added tenant-scoped fixed-window notification-create rate limiting with one Redis Lua `INCR` + `PEXPIRE` operation. Defaults: 60 requests per tenant per 60 seconds. Headers communicate limit/remaining; excess requests receive 429 and `Retry-After`.
-- Rate limiting fails closed: Redis failure is logged and returns 503 without writing a notification. The tenant ID comes from backend authentication/authorization resolution.
-- No Redis distributed lock was added because PostgreSQL uniqueness and the existing transaction already protect idempotency races.
-- Replaced non-placeholder values in the tracked `.env.example` with placeholders and added Redis/rate configuration values.
-- No model changes or migrations were needed.
+- Added `backend/messaging/kafka_events.py` with strict version 1 event validation, JSON serialization/deserialization, and a notification-created event builder.
+- Added `backend/messaging/kafka_client.py` with producer/consumer construction, synchronous broker acknowledgement, flushing/closing, structured logs, validation, handler execution, and explicit per-record offset commits.
+- Added `publish_test_event` and `consume_events` Django management commands. The producer command emits a safe sample event without querying or modifying PostgreSQL. The consumer command prints validated JSON and exits cleanly on SIGINT/SIGTERM.
+- Added `scripts/kafka-local.sh` for a single-node KRaft broker using the official Apache image `apache/kafka:4.4.0`. It binds only to loopback, waits for readiness, and creates a three-partition `notification.events` topic. It supports `start`, `stop`, and `status`; it is not Docker Compose.
+- Added Kafka environment configuration to `backend/.env.example`, including bootstrap servers, topic, group, client ID, request/bootstrap/delivery timeouts, and consumer poll timeout.
+- Added `kafka-python==3.0.13` to backend dependencies.
+- The existing notification HTTP API was not changed to publish events. PostgreSQL notification creation and Kafka publication remain separate. Phase 5 transactional outbox work is required to make that delivery reliable.
+- Partition key is tenant UUID, keeping a tenant’s events on the same partition under the current partition layout. Event payloads exclude recipient, subject, message, credentials, and API keys.
 
-## Redis discovery and local integration
+## Event schema version 1
 
-- `/usr/bin/redis-server` and `/usr/bin/redis-cli` were present. The server identifies as Valkey 9.2.2; the default service was not reachable when first checked.
-- A temporary Valkey-compatible server was started on loopback port 16379 for integration tests and returned `PONG`. A disposable PostgreSQL 18.7 cluster ran on port 55432 with its socket/data under `/tmp`.
-- Both temporary services and their test data were stopped/removed after the final verification.
-- Arch’s official `extra` package has transitioned from Redis to Valkey; no package installation was needed for this phase.
+`notification.created` contains `event_id` (UUID), `event_type`, `schema_version`, timezone-aware `occurred_at`, `tenant_id` (UUID), `notification_id` (the notification UUID primary key), and `channel` (`email`). The event has no delivery content. Unsupported schema versions, unknown fields, malformed JSON, invalid UUIDs, and timezone-naive timestamps fail validation.
+
+## Kafka and local environment
+
+- Apache Kafka image: `apache/kafka:4.4.0`, KRaft combined broker/controller, no ZooKeeper.
+- Python client: `kafka-python 3.0.13`.
+- Local bootstrap server: `localhost:9092`.
+- Topic: `notification.events`, three partitions, replication factor one.
+- Consumer group: `eventflow-notification-workers`.
+- Docker CLI 29.10.1 and daemon 29.10.2 were available for the test run with elevated daemon access. A non-elevated `docker info` check returned permission denied, so the script reports daemon access failures explicitly. No Compose file, Kubernetes setup, AWS service, or Kafka companion service was created.
 
 ## Verification results
 
-- Backend: `DATABASE_NAME=postgres DATABASE_USER=postgres DATABASE_PASSWORD= DATABASE_HOST=127.0.0.1 DATABASE_PORT=55432 REDIS_URL=redis://127.0.0.1:16379/15 EVENTFLOW_REDIS_INTEGRATION=1 DJANGO_SETTINGS_MODULE=config.settings.testing venv/bin/python manage.py test` from `backend/`: **37 tests passed**.
-- The 37-test run included the existing Django regression suite, mocked cache/rate-limit failure behavior, real Redis-compatible cache storage/expiration, independent tenant buckets, and a concurrent test proving exactly 8 of 40 simultaneous calls fit an 8-request limit.
-- Expected logger traces appeared in tests that deliberately simulate Redis cache and rate-limiter outages; test result was successful.
-- Frontend tests/build were rerun after adding the summary API integration: **12 tests passed**, production build passed.
-- Django system checks passed during the backend test run. No schema migration was generated.
-- Redis unavailable failure behavior was tested with mocked connection failures. Local real Redis/Valkey was used for cache expiry and concurrency tests.
+- Existing backend tests before Phase 4 edits: 34 passed, one optional Redis integration class skipped when not opted in.
+- Final backend suite: **52 tests passed**, with real PostgreSQL 18.7, real Redis-compatible Valkey 9.2.2, and the official Kafka 4.4.0 KRaft container. This includes the optional Kafka publish/consume integration test and Phase 3 Redis integration coverage.
+- Actual management command workflow passed: `manage.py consume_events` received and printed the event sent by `manage.py publish_test_event`; Ctrl-C stopped the consumer cleanly.
+- `manage.py check`: passed under development settings.
+- `manage.py makemigrations --check --dry-run`: passed; no migrations needed.
+- Frontend suite: **12 tests passed**; Vite production build passed.
+- The local Kafka container was started by `scripts/kafka-local.sh` and stopped after integration verification. Its stopped named container and local data are retained for later use.
 
-## Known limitations
+Full integration test command, from `backend/` (PostgreSQL, Valkey, and Kafka running):
 
-- The rate limit is a fixed window that starts with the first request, not a token bucket or globally clock-aligned window.
-- All credentials authenticated for a tenant share one rate budget; there is no separate per-key override.
-- Cache invalidation failure cannot roll back a committed database write. The count may remain stale until the 30-second default TTL expires, and the error is logged.
-- Real Redis cache tests are opt-in (`EVENTFLOW_REDIS_INTEGRATION=1`) so routine backend tests can run without Redis; routine settings use Django’s in-memory cache.
-- PostgreSQL remains required for the backend. The integration run used a disposable cluster and did not change the system service.
-- No distributed lock, Kafka, Celery, workers, Docker Compose, Kubernetes, or AWS resources were added.
+```bash
+DATABASE_NAME=postgres DATABASE_USER=postgres DATABASE_PASSWORD= \
+DATABASE_HOST=127.0.0.1 DATABASE_PORT=55433 \
+REDIS_URL=redis://127.0.0.1:16379/15 EVENTFLOW_REDIS_INTEGRATION=1 \
+KAFKA_BOOTSTRAP_SERVERS=localhost:9092 EVENTFLOW_KAFKA_INTEGRATION=1 \
+DJANGO_SETTINGS_MODULE=config.settings.testing \
+  venv/bin/python manage.py test
+```
+
+The temporary ports/database settings above were used only for the integration test and should not replace a developer’s normal `.env` configuration.
+
+The complete suite was also run with `EVENTFLOW_KAFKA_INTEGRATION` unset and no Kafka broker running: **48 passed, 2 optional integration classes skipped** (Kafka and Redis), confirming routine tests do not require Kafka.
+
+## Delivery guarantees and limitations
+
+- Producer sends with `acks=all`, waits for the delivery future, flushes, and closes owned producers. In this single-broker setup, the acknowledgement is still from one broker; it does not provide replicated durability.
+- The consumer disables automatic commits and commits the next offset only after its handler succeeds. A crash after handling but before commit can replay an event. No exactly-once guarantee is claimed.
+- Invalid events or handler errors remain uncommitted and stop the basic consumer so operators can inspect the record. There is no retry scheduler, dead-letter topic, email delivery, or production worker in Phase 4.
+- The test publisher is not wired into HTTP notification creation. No atomic database-to-Kafka guarantee exists until Phase 5’s transactional outbox.
+- Increasing topic partitions may remap tenant keys and affect ordering; partition expansion needs review.
+- Routine backend tests run without Kafka. Real broker coverage is opt-in with `EVENTFLOW_KAFKA_INTEGRATION=1`.
 
 ## Next task
 
-Developer review of Phase 3. Do not start Phase 4 (Kafka) without approval.
+Developer review of Phase 4. Do not begin Phase 5 (Transactional Outbox) without approval.

@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 3 — Redis integration. Phase 0 and Phase 1 are verified; Phase 2 was completed and reviewed by the developer before Phase 3 began.
+**Current phase:** Phase 4 — Apache Kafka integration. Phase 0 through Phase 3 were completed and verified before this phase.
 
 ## Implemented in Phase 1
 
@@ -21,13 +21,13 @@ EventFlow is a multi-tenant notification API and dashboard project built phase b
 - Atomic fixed-window notification creation limit, 60 per tenant per 60 seconds by default.
 - PostgreSQL fallback for summary cache failures; notification creation returns `503` if Redis rate limiting is unavailable.
 
-Notification records start in `pending`. The API does not send email. Kafka, background workers, and the transactional outbox are planned for later phases.
+Notification records start in `pending`. The API does not send email. The Phase 4 Kafka foundation publishes and consumes test events through management commands. The notification API does not publish events; the transactional outbox and asynchronous workers are planned later.
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** transactional outbox, workers, Docker Compose, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
 ## Architecture
 
@@ -40,8 +40,9 @@ The Phase 1 request flow stores a notification and returns its initial status. T
 - Python 3.14 or a Django-supported Python version.
 - PostgreSQL 14 or newer for the selected Django 6 release.
 - Git and a shell.
+- Docker Engine and Docker daemon access for the local Kafka KRaft container.
 
-The inspected environment has Python 3.14.10, PostgreSQL 18.7 tools, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. PostgreSQL tools are installed, but the existing server did not respond in the project environment. Docker is not needed for Phase 1.
+The inspected environment has Python 3.14.10, PostgreSQL 18.7 tools, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. PostgreSQL tools are installed, but the existing server did not respond in the project environment. Docker is used for the local Kafka broker in Phase 4; no Compose stack is introduced.
 
 ## Set up PostgreSQL on Arch Linux
 
@@ -156,13 +157,54 @@ valkey-cli ping
 
 Expected response: `PONG`. Keep the service bound to loopback for local development. Set `REDIS_URL=redis://127.0.0.1:6379/0` in the ignored `backend/.env`. The final URL segment selects the Redis database. See [docs/architecture.md](docs/architecture.md) for timeouts, TTLs, rate limit, and failure behavior. Arch’s package transition is documented in the [Arch Linux Valkey announcement](https://archlinux.org/news/valkey-to-replace-redis-in-the-extra-repository/).
 
+## Kafka on Arch Linux
+
+Kafka runs in the official Apache image `apache/kafka:4.4.0` using a one-node KRaft configuration. Apache lists this release and image on its [official downloads page](https://kafka.apache.org/downloads/). Docker and Docker daemon access are required; no Compose file is used in this phase. Start, check, and stop the local broker from the repository root:
+
+```bash
+./scripts/kafka-local.sh start
+./scripts/kafka-local.sh status
+./scripts/kafka-local.sh stop
+```
+
+The start script publishes only `127.0.0.1:9092` and creates the `notification.events` topic with three partitions. It retains the stopped container and its data for reuse. Inspect topics with:
+
+```bash
+docker exec eventflow-kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --list
+docker exec eventflow-kafka /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 --describe --topic notification.events
+```
+
+After setting up the backend virtual environment and `.env`, use two terminals:
+
+```bash
+cd backend
+.venv/bin/python manage.py consume_events
+```
+
+```bash
+cd backend
+.venv/bin/python manage.py publish_test_event
+```
+
+The consumer prints validated event JSON and explicitly commits the offset after handling it. Press Ctrl-C to stop it cleanly. These commands do not send email and are independent of the notification HTTP endpoint. To inspect broker records directly, use the console consumer:
+
+```bash
+docker exec -it eventflow-kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic notification.events \
+  --from-beginning --property print.key=true
+```
+
+Kafka configuration is in `backend/.env.example`. Local broker, topic, producer, and consumer details and current delivery limitations are in [docs/architecture.md](docs/architecture.md).
+
 ## Development roadmap
 
 1. **Phase 0 — Architecture and initialization:** completed and reviewed.
 2. **Phase 1 — Django REST API and PostgreSQL:** implemented and verified.
 3. **Phase 2 — React dashboard:** completed and reviewed by the developer.
-4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting implemented; awaiting developer review.
-5. **Phase 4 — Kafka:** local broker, topics, producers, and consumers.
+4. **Phase 3 — Redis:** tenant summary caching and creation rate limiting completed and verified.
+5. **Phase 4 — Kafka:** local KRaft broker, versioned events, producer/consumer commands, and real-broker integration test passed; awaiting developer review.
 6. **Phase 5 — Transactional outbox:** atomically persist events and relay them reliably.
 7. **Phase 6 — Workers and reliability:** email delivery, retries, and dead-letter handling.
 8. **Phase 7 — Docker and Compose.**
@@ -171,4 +213,4 @@ Expected response: `PONG`. Keep the service bound to loopback for local developm
 11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
 12. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 4 until Phase 3 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 5 until Phase 4 has been reviewed and approved.

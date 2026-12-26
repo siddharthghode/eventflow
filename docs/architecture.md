@@ -2,9 +2,11 @@
 
 ## Current system architecture
 
-Django REST authenticates users with JWT and client applications with tenant-bound API keys. Tenant membership or the key’s stored tenant resolves `request.tenant` before tenant-scoped notification views run. PostgreSQL remains the source of truth for users, memberships, hashed API keys, and notifications.
+Django REST authenticates users with JWT and client applications with tenant-bound API keys. Tenant membership or the key’s stored tenant resolves `request.tenant` before tenant-scoped notification views run. PostgreSQL remains the source of truth for users, memberships, hashed API keys, and notifications. The notification HTTP API does not publish to Kafka in Phase 4.
 
-Redis-compatible Redis/Valkey supports two Phase 3 paths: a short-lived cache for tenant notification summary counts and an atomic per-tenant notification-create rate limiter. Redis does not store credentials, JWTs, API key plaintext, or notification content. Redis failure does not compromise tenant authorization or database correctness.
+Redis-compatible Redis/Valkey supports a short-lived tenant summary count cache and an atomic per-tenant notification-create rate limiter. Redis does not store credentials, JWTs, API key plaintext, or notification content.
+
+Phase 4 adds a single-node KRaft Kafka broker and a development publisher/consumer path. The Django management command publishes a safe sample event; a separate management command validates and displays events. The API does not perform a database/Kafka dual write. A transactional outbox remains Phase 5.
 
 ```mermaid
 flowchart LR
@@ -13,13 +15,15 @@ flowchart LR
     API -->|authorized writes and source-of-truth reads| DB[(PostgreSQL)]
     API -->|tenant summary count cache| Cache[(Redis / Valkey)]
     API -->|atomic create rate limit| Rate[(Redis / Valkey)]
-    API -. later: committed events .-> Outbox[Transactional outbox]
-    Outbox -. later: publish .-> Kafka[(Kafka)]
-    Kafka -. later: consume .-> Workers[Notification workers]
-    Workers -. later: deliver .-> SES[AWS SES]
+    Publisher[manage.py publish_test_event] -->|keyed by tenant UUID| Kafka[(Kafka KRaft)]
+    Kafka -->|explicitly committed offsets| Consumer[manage.py consume_events]
+    API -. Phase 5: DB transaction .-> Outbox[Transactional outbox]
+    Outbox -. Phase 5: publish .-> Kafka
+    Kafka -. Phase 6: consume .-> Workers[Notification workers]
+    Workers -. Phase 6: deliver .-> SES[AWS SES]
 ```
 
-Kafka, the transactional outbox, notification workers, SES delivery, and observability remain future phases.
+The local Kafka foundation is implemented. The transactional outbox, notification workers, SES delivery, and observability remain future phases.
 
 ## Notification lifecycle
 

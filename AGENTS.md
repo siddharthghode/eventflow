@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 3 — Redis integration.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phase 1 backend was implemented and verified. Phase 2 was completed and reviewed by the developer before Phase 3 began.
+- Current phase: Phase 4 — Apache Kafka integration.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 3 were implemented, tested, and marked complete by the developer before Phase 4 began.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -225,7 +225,7 @@ eventflow/
 - Implement caching.
 - Implement API rate limiting.
 - Implement appropriate distributed locking.
-- **Verified in this repository:** tenant summary caching and notification creation rate limiting are implemented; see `docs/progress.md`. No Redis lock was justified by the existing PostgreSQL idempotency constraint. Awaiting developer review; Phase 4 is not started.
+- **Completed and checked by the developer:** tenant summary caching and notification creation rate limiting. No Redis lock was justified by the existing PostgreSQL idempotency constraint.
 
 ### Phase 4 — Kafka
 
@@ -233,6 +233,7 @@ eventflow/
 - Create notification topics.
 - Implement event producers and consumers.
 - Test event publishing and consumption.
+- **Verified in this repository:** official Apache Kafka 4.4.0 local KRaft broker script, versioned event schema, producer/consumer management commands, unit tests, and a successful real broker integration test. The notification API does not publish to Kafka; transactional outbox work is Phase 5. Awaiting developer review.
 
 ### Phase 5 — Transactional Outbox
 
@@ -406,16 +407,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 3 — Redis integration.
+Current phase: Phase 4 — Apache Kafka integration.
 
-Last verified completed phase: Phase 2 — React dashboard (developer completed/reviewed). Phase 0 review is recorded in commit `85fd040`; Phase 1 backend was verified before Phase 2.
+Last verified completed phase: Phase 3 — Redis integration (developer marked complete and checked). Phases 0–2 are completed and reviewed as recorded in earlier project history.
 
-Phase 3 status: tenant-scoped notification summary caching and atomic per-tenant notification-create rate limiting are implemented. Backend tests passed (37, including opt-in real Redis-compatible integration tests); frontend tests passed (12) and production build passed. Details are in `docs/progress.md`. No commit or push was made for Phase 3.
+Phase 4 status: local Apache Kafka 4.4.0 in KRaft mode, event schema, producer/consumer management commands, and unit/integration tests are implemented. The real broker integration test and documented publish/consume command workflow passed. The full suite passed (52 tests) with real Kafka, PostgreSQL, and Redis; it also passed without Kafka (48 tests with optional Redis/Kafka integration classes skipped). Results and limitations are in `docs/progress.md`. Awaiting developer review; no commit or push was made for Phase 4.
 
-Redis discovery: Redis server/CLI binaries are present and identify as Valkey 9.2.2. The default local service was not running/reachable at inspection. A temporary loopback Valkey-compatible service and disposable PostgreSQL cluster were used for integration/regression tests and then stopped/removed.
+The notification API still writes only to PostgreSQL. The management command publisher is a separate development path; PostgreSQL save and Kafka publish are not claimed to be atomic. Phase 5 transactional outbox is still required for reliable database-to-Kafka delivery.
 
-Redis outage behavior: summary reads fall back to PostgreSQL and log cache errors; summary invalidation errors are logged and bounded by the 30-second default TTL. Notification creation fails closed with HTTP 503 if the atomic rate limiter is unavailable. PostgreSQL remains the source of truth and enforces notification idempotency. No Redis lock was added because the existing database uniqueness constraint resolves that concurrency case.
+Do not begin Phase 5 until the developer reviews and approves Phase 4. No Celery, notification delivery workers, Docker Compose, Kubernetes, or AWS resources were introduced.
 
-No Kafka, Celery, workers, Docker Compose, Kubernetes, or AWS resources were introduced. Do not begin Phase 4 until the developer reviews and approves Phase 3.
-
-Next task: developer review of Phase 3 implementation and verification.
+Next task: developer review of the Phase 4 implementation and verification.
