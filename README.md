@@ -1,53 +1,123 @@
 # EventFlow
 
-EventFlow is a learning and portfolio project for a multi-tenant notification platform. Organizations will submit notification requests through an API, and background workers will process delivery asynchronously. The project is being built incrementally, starting with local development and progressing toward AWS deployment.
+EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-## Features
+**Current phase:** Phase 1 — Django REST API and PostgreSQL. Phase 0 has been reviewed and completed. Phase 1 implementation is awaiting developer review; Phase 2 has not started.
 
-Planned capabilities include:
+## Implemented in Phase 1
 
-- Tenant-aware organization accounts, authentication, and API keys.
-- Notification submission and status tracking through a REST API and web dashboard.
-- Reliable asynchronous processing using a transactional outbox and Kafka.
-- Retries, idempotency, and dead-letter handling for failed delivery.
-- Email delivery through AWS SES.
-- Metrics, logs, traces, and deployment automation.
+- User registration with Django password hashing and validation.
+- JWT access and refresh token obtain, rotation, and logout blacklisting.
+- Tenant creation and membership-based tenant listing.
+- Tenant API key issue, listing, and revocation. The secret is returned only at creation and only its password hash is stored.
+- Tenant-scoped notification creation, listing, and detail.
+- Required idempotency keys. Repeating the same request returns the existing notification; reusing a key with different content returns `409 Conflict`.
+- Database-aware health endpoint and Swagger/OpenAPI documentation.
 
-These are project goals. Application features have not been implemented yet; Phase 0 establishes the architecture and repository documentation.
+Notification records start in `pending`. The API does not send email. Kafka, Redis, background workers, and the transactional outbox are planned for later phases.
 
-## Technology stack
+## Technology
 
-- **API and workers:** Python, Django REST Framework
-- **Dashboard:** React, Vite, Tailwind CSS
-- **Data and messaging:** PostgreSQL, Redis, Apache Kafka
-- **Local and cluster deployment:** Docker, Docker Compose, Kubernetes, Kind, Helm
-- **Delivery and operations:** GitHub Actions, Jenkins, Argo CD, Terraform
-- **Observability:** Prometheus, Grafana, Loki, Grafana Alloy, Alertmanager, OpenTelemetry
-- **AWS target:** EKS, ECR, RDS PostgreSQL, MSK, ElastiCache, S3, SES, IAM, KMS, Secrets Manager
+**Phase 1:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, and drf-spectacular.
 
-## Architecture overview
+**Planned later:** React, Vite, Tailwind CSS, Redis, Kafka, Docker, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
-Clients and the dashboard call the Django REST API. The API validates tenant credentials and stores a notification plus its outbox event in one PostgreSQL transaction. A separate relay publishes committed outbox events to Kafka. Consumers and workers deliver notifications, update status, and apply retry or dead-letter policy. Redis supports caching, rate limiting, and coordination where appropriate. See [docs/architecture.md](docs/architecture.md) for the component diagram and flows.
+## Architecture
+
+The Django REST API authenticates a user with JWT or a notification client with a tenant-bound API key. A JWT request to a tenant-scoped endpoint must provide `X-Tenant-ID`; the API checks the user’s membership before querying or writing tenant data. An API key resolves directly to its tenant. PostgreSQL stores users, tenant memberships, API key hashes, and notification requests. Each notification is uniquely keyed by `(tenant, idempotency_key)`.
+
+The Phase 1 request flow stores a notification and returns its initial status. The target asynchronous architecture will add an outbox relay and Kafka workers in later phases. See [docs/architecture.md](docs/architecture.md) for the current and target designs.
 
 ## Local prerequisites
 
-Phase 0 needs only Git and a shell to read and edit this repository. The currently available development tools are Python 3.14.10, Node.js 26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. Docker is not required to read the documentation.
+- Python 3.14 or a Django-supported Python version.
+- PostgreSQL 14 or newer for the selected Django 6 release.
+- Git and a shell.
 
-Later phases may require Python virtual environment tooling, Django dependencies, a supported Node.js release for Vite, and Docker Compose services. Kubernetes tools, Terraform, AWS CLI, and other planned tools should be installed only when their phases need them. No application dependency installation is required for Phase 0.
+The inspected environment has Python 3.14.10, PostgreSQL 18.7 tools, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. PostgreSQL tools are installed, but the existing server did not respond in the project environment. Docker is not needed for Phase 1.
+
+## Set up PostgreSQL on Arch Linux
+
+Use an existing local PostgreSQL instance and role if one is already configured. If PostgreSQL is installed but its cluster has not been initialized, initialize it once and start the service:
+
+```bash
+sudo -iu postgres initdb -D /var/lib/postgres/data
+sudo systemctl enable --now postgresql
+```
+
+If the service is already initialized, start it with `sudo systemctl start postgresql`. Create an application role and database if they do not already exist:
+
+```bash
+sudo -iu postgres createuser --pwprompt eventflow
+sudo -iu postgres createdb --owner=eventflow eventflow
+```
+
+Set the role password in `backend/.env`. These commands configure only local PostgreSQL; they do not create cloud resources.
+
+## Set up the backend
+
+From the repository root:
+
+```bash
+cd backend
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+cp .env.example .env
+```
+
+Generate a local Django secret with `.venv/bin/python -c 'import secrets; print(secrets.token_urlsafe(64))'` and put it in `DJANGO_SECRET_KEY` in `.env`. Set `DATABASE_NAME`, `DATABASE_USER`, `DATABASE_PASSWORD`, `DATABASE_HOST`, and `DATABASE_PORT` to match the local PostgreSQL role and database. `.env` is ignored by Git; `.env.example` contains placeholders only.
+
+Run migrations and start the development server:
+
+```bash
+.venv/bin/python manage.py check
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py runserver
+```
+
+The API listens at `http://127.0.0.1:8000`. Swagger UI is at `/api/docs/`; the OpenAPI document is at `/api/schema/`.
+
+## API endpoints
+
+| Method | Endpoint | Access |
+|---|---|---|
+| `POST` | `/api/auth/register/` | Public registration |
+| `POST` | `/api/auth/token/` | Username and password; returns access and refresh tokens |
+| `POST` | `/api/auth/token/refresh/` | Refresh token; rotates tokens |
+| `POST` | `/api/auth/logout/` | JWT access token and refresh token to blacklist |
+| `GET`, `POST` | `/api/tenants/` | JWT; list memberships or create a tenant and owner membership |
+| `GET`, `POST` | `/api/tenants/{tenant_id}/api-keys/` | JWT for a tenant member |
+| `DELETE` | `/api/tenants/{tenant_id}/api-keys/{key_id}/` | JWT for a tenant member; revokes the key |
+| `POST` | `/api/notifications/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; requires `Idempotency-Key` |
+| `GET` | `/api/notifications/` | JWT plus `X-Tenant-ID`, or `X-API-Key`; supports `page` and `status` |
+| `GET` | `/api/notifications/{notification_id}/` | JWT plus `X-Tenant-ID`, or `X-API-Key` |
+| `GET` | `/api/health/` | Public; returns `503` if PostgreSQL is unavailable |
+
+JWT uses `Authorization: Bearer <access-token>`. API keys use `X-API-Key: <key>`. Key administration endpoints accept JWT only.
+
+## Test the backend
+
+Run from `backend/` with the PostgreSQL connection configured in `.env`:
+
+```bash
+DJANGO_SETTINGS_MODULE=config.settings.testing .venv/bin/python manage.py test
+```
+
+The Phase 1 suite has 21 tests and covers registration, JWT, invalid credentials, API key authentication and revocation, tenant isolation, idempotency, health, and OpenAPI security. The suite was run successfully against PostgreSQL 18.7.
 
 ## Development roadmap
 
-1. **Phase 0 — Architecture and initialization:** repository structure, architecture, prerequisites, and progress tracking.
-2. **Phase 1 — Django backend:** API, authentication, tenant isolation, PostgreSQL models, and backend tests.
+1. **Phase 0 — Architecture and initialization:** completed and reviewed.
+2. **Phase 1 — Django REST API and PostgreSQL:** implemented and tested; awaiting developer review.
 3. **Phase 2 — React dashboard:** login, notification views, and API integration.
 4. **Phase 3 — Redis:** caching, rate limiting, and suitable coordination.
 5. **Phase 4 — Kafka:** local broker, topics, producers, and consumers.
-6. **Phase 5 — Transactional outbox:** atomic event records and reliable relay.
-7. **Phase 6 — Workers and reliability:** email delivery, retries, dead-letter handling, and recovery tests.
-8. **Phase 7 — Docker and Compose:** containerized local application and dependencies.
-9. **Phases 8–9 — Kubernetes, Helm, and autoscaling:** Kind deployment, chart, HPA, and KEDA.
-10. **Phases 10–12 — CI/CD, GitOps, and observability:** pipelines, Argo CD, metrics, logs, alerts, and tracing.
-11. **Phases 13–14 — Terraform and AWS:** infrastructure, security, and deployment after cost and security review.
-12. **Phase 15 — Scaling and load testing:** Karpenter where suitable, Locust, reliability, and cost tuning.
+6. **Phase 5 — Transactional outbox:** atomically persist events and relay them reliably.
+7. **Phase 6 — Workers and reliability:** email delivery, retries, and dead-letter handling.
+8. **Phase 7 — Docker and Compose.**
+9. **Phases 8–9 — Kubernetes, Helm, and autoscaling.**
+10. **Phases 10–12 — CI/CD, GitOps, and observability.**
+11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
+12. **Phase 15 — Scaling and load testing.**
 
-Progress and phase verification are recorded in [docs/progress.md](docs/progress.md) and [AGENTS.md](AGENTS.md). No later phase should begin until the current phase has been reviewed.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 2 until Phase 1 has been reviewed and approved.

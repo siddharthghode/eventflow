@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+!**/.env.example
 *.env
 *.secret
 credentials
@@ -17,6 +18,7 @@ secrets.*
 __pycache__/
 *.py[cod]
 *.pyd
+*.sqlite3
 *.egg-info/
 .venv/
 venv/

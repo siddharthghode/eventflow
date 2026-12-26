@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 0 — Architecture and project initialization.
-- Phase 0 is not considered complete until the repository structure, documentation, prerequisites, and initial configuration are verified.
+- Current phase: Phase 1 — Django REST API and PostgreSQL.
+- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26.
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -404,10 +404,12 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 0 — Architecture and Initialization.
+Current phase: Phase 1 — Django REST API and PostgreSQL.
 
-Last verified completed phase: None.
+Last verified completed phase: Phase 0 — Architecture and Initialization (developer reviewed; commit `85fd040`).
 
-Current blockers: No technical blocker identified for Phase 0. The repository has no commits yet and its configured `origin/main` tracking reference is gone; resolve the Git history/remote state before relying on it for collaboration. Python 3.14.10, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1 are available. Docker daemon access failed with permission denied on `/var/run/docker.sock`; this must be fixed before Docker-based development. No future stack tools were installed.
+Current blockers: The machine has PostgreSQL 18.7 binaries, but no existing server is reachable on the default socket and the system data directory is not accessible to the project user. Phase 1 migrations and tests were verified against a disposable PostgreSQL 18.7 cluster under `/tmp`; start/configure a persistent local PostgreSQL service before running the development server. Docker daemon access previously failed with permission denied on `/var/run/docker.sock`; that is a later-phase prerequisite. No Redis, Kafka, worker, container, Kubernetes, or AWS features were introduced.
 
-Next task: Developer review of Phase 0 documentation and repository setup. Phase 0 is prepared but not marked complete until reviewed. Do not start Phase 1 until review and verification are complete.
+Phase 1 status: Core backend features are implemented and the complete 21-test suite passes against PostgreSQL. Await developer review before marking Phase 1 complete. Do not begin Phase 2 without approval.
+
+Next task: Review Phase 1 implementation and documentation; configure a persistent local PostgreSQL database for interactive development if needed.
