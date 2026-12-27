@@ -1,0 +1,64 @@
+{{- if .Values.kafka.initJob.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eventflow-kafka-init
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "kafka-init" "context" .) | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-weight": "1"
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  backoffLimit: {{ .Values.kafka.initJob.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.kafka.initJob.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "eventflow.componentLabels" (dict "name" "kafka-init" "context" .) | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-kafka
+          image: {{ include "eventflow.image" .Values.kafka.image | quote }}
+          imagePullPolicy: {{ .Values.kafka.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              until /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server {{ include "eventflow.kafkaBootstrap" . }} >/dev/null 2>&1; do
+                echo "Waiting for Kafka at {{ include "eventflow.kafkaBootstrap" . }}..."
+                sleep 2
+              done
+          securityContext:
+            allowPrivilegeEscalation: false
+      containers:
+        - name: create-topic
+          image: {{ include "eventflow.image" .Values.kafka.image | quote }}
+          imagePullPolicy: {{ .Values.kafka.image.pullPolicy }}
+          env:
+            - name: KAFKA_NOTIFICATION_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: eventflow-config
+                  key: KAFKA_NOTIFICATION_TOPIC
+          command:
+            - /bin/sh
+            - -c
+            - |
+              /opt/kafka/bin/kafka-topics.sh \
+                --bootstrap-server {{ include "eventflow.kafkaBootstrap" . }} \
+                --create --if-not-exists \
+                --topic "$KAFKA_NOTIFICATION_TOPIC" \
+                --partitions {{ .Values.kafka.topic.partitions }} \
+                --replication-factor {{ .Values.kafka.topic.replicationFactor }}
+          resources:
+            {{- toYaml .Values.kafka.initJob.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+{{- end }}

@@ -52,6 +52,19 @@ infrastructure/kubernetes/
 
 Kubelet sends the Pod IP (`10.244.0.x`) as the HTTP `Host` header. Django rejects unknown hosts with `400 Bad Request`, so setting `httpHeaders: [{ name: Host, value: backend }]` on `readinessProbe` and `livenessProbe` passes strict `DJANGO_ALLOWED_HOSTS` without weakening it to `["*"]`.
 
+## Quick start script
+
+To automate cluster creation/resume, local image loading (with automatic `containerd` fallback on multi-arch manifest errors), random local Secret generation, Kustomize deployment, and readiness checks:
+
+```bash
+./scripts/k8s-local.sh start          # Create/resume Kind, load images, deploy, wait until ready
+./scripts/k8s-local.sh start --build  # Also rebuild and reload backend/frontend images
+./scripts/k8s-local.sh status         # Show cluster container and namespace resources
+./scripts/k8s-local.sh port-forward   # Forward http://127.0.0.1:8080 -> svc/frontend:8080
+./scripts/k8s-local.sh stop           # Stop the Kind node container (keeps PVCs and state)
+./scripts/k8s-local.sh delete         # Delete the Kind cluster and its PVCs
+```
+
 ## Step-by-step deployment
 
 ### 1. Create the Kind cluster

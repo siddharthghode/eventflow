@@ -22,7 +22,7 @@ flowchart LR
     Worker -->|console or boto3 SES| Email[Email Provider / AWS SES]
 ```
 
-Notification workers are independent processes and are never started automatically inside Django's web server. In Phase 7, the entire stack runs locally via root [compose.yaml](../compose.yaml) (see [docker.md](docker.md)). In Phase 8, the same images run on a local single-node Kind Kubernetes cluster using plain YAML manifests under [infrastructure/kubernetes/](../infrastructure/kubernetes/) (see [kubernetes.md](kubernetes.md)). Helm, HPA/KEDA, CI/CD, GitOps, and observability remain future phases.
+Notification workers are independent processes and are never started automatically inside Django's web server. In Phase 7, the entire stack runs locally via root [compose.yaml](../compose.yaml) (see [docker.md](docker.md)). In Phase 8, the same images run on a local single-node Kind Kubernetes cluster using plain YAML manifests under [infrastructure/kubernetes/](../infrastructure/kubernetes/) (see [kubernetes.md](kubernetes.md)). In Phase 9, the deployment is packaged as a Helm chart under [infrastructure/helm/eventflow/](../infrastructure/helm/eventflow/) with `backend` CPU HPA (`2–5` replicas at `70%` CPU), `notification-worker` Kafka-lag KEDA `ScaledObject` (`1–5` replicas, `lagThreshold: "10"`), FQDN Kafka advertised listener (`kafka.<ns>.svc.cluster.local:9092`) for cross-namespace KEDA access, `post-install,post-upgrade` migration and topic-init hooks, modular scripts under [scripts/](../scripts/), and the permanent command reference in [commands.md](commands.md). Because Phase 6's `manage.py run_notification_worker` runs `--mode all`, no separate retry Deployment is needed. CI/CD, GitOps, and observability remain future phases.
 
 ## Notification lifecycle
 

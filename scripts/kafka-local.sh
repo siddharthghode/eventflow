@@ -38,7 +38,7 @@ start_broker() {
       "$IMAGE"
   fi
 
-  for attempt in $(seq 1 60); do
+  for _ in $(seq 1 60); do
     if docker exec "$CONTAINER_NAME" "$KAFKA_BIN/kafka-broker-api-versions.sh" \
       --bootstrap-server localhost:9092 >/dev/null 2>&1; then
       docker exec "$CONTAINER_NAME" "$KAFKA_BIN/kafka-topics.sh" \

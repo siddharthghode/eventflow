@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "kafka" "context" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: kafka
+  ports:
+    - name: plaintext
+      port: {{ .Values.kafka.service.port }}
+      targetPort: {{ .Values.kafka.service.port }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "kafka" "context" .) | nindent 4 }}
+spec:
+  serviceName: kafka
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kafka
+  template:
+    metadata:
+      labels:
+        {{- include "eventflow.componentLabels" (dict "name" "kafka" "context" .) | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: {{ include "eventflow.image" .Values.kafka.image | quote }}
+          imagePullPolicy: {{ .Values.kafka.image.pullPolicy }}
+          ports:
+            - name: plaintext
+              containerPort: {{ .Values.kafka.service.port }}
+            - name: controller
+              containerPort: {{ .Values.kafka.service.controllerPort }}
+          env:
+            - name: KAFKA_NODE_ID
+              value: "1"
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+            - name: KAFKA_LISTENERS
+              value: "PLAINTEXT://0.0.0.0:{{ .Values.kafka.service.port }},CONTROLLER://0.0.0.0:{{ .Values.kafka.service.controllerPort }}"
+            # Advertise FQDN so cross-namespace clients (e.g., KEDA operator in "keda") can reconnect to the broker.
+            - name: KAFKA_ADVERTISED_LISTENERS
+              value: "PLAINTEXT://{{ include "eventflow.kafkaBootstrap" . }}"
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: "CONTROLLER"
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@localhost:{{ .Values.kafka.service.controllerPort }}"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: "PLAINTEXT"
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR
+              value: "1"
+            - name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR
+              value: "1"
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            - name: KAFKA_NUM_PARTITIONS
+              value: {{ .Values.kafka.topic.partitions | quote }}
+            - name: KAFKA_AUTO_CREATE_TOPICS_ENABLE
+              value: "false"
+            - name: KAFKA_LOG_DIRS
+              value: "/var/lib/kafka/data/kraft-logs"
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:{{ .Values.kafka.service.port }} >/dev/null 2>&1
+            initialDelaySeconds: {{ .Values.kafka.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.kafka.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.kafka.probes.readiness.timeoutSeconds }}
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.kafka.service.port }}
+            initialDelaySeconds: {{ .Values.kafka.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.kafka.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.kafka.probes.liveness.timeoutSeconds }}
+          resources:
+            {{- toYaml .Values.kafka.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+  volumeClaimTemplates:
+    - metadata:
+        name: kafka-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.kafka.persistence.storageClass }}
+        storageClassName: {{ .Values.kafka.persistence.storageClass | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.kafka.persistence.size }}

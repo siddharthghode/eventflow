@@ -1,0 +1,297 @@
+# Default values for EventFlow Helm chart.
+# Override local Kind settings in values-local.yaml.
+# NEVER store real passwords, API keys, or AWS credentials in values files.
+
+namespace:
+  # Prefer `helm upgrade --install --create-namespace` so uninstall does not wipe PVCs/Secrets.
+  create: false
+
+secrets:
+  # Existing Kubernetes Secret containing DJANGO_SECRET_KEY, DATABASE_PASSWORD, POSTGRES_PASSWORD.
+  existingSecret: eventflow-secrets
+
+config:
+  DJANGO_SETTINGS_MODULE: "config.settings.development"
+  DJANGO_DEBUG: "false"
+  # Keep strict Allowed-Hosts; backend probes send Host: backend.
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,backend,backend.eventflow.svc.cluster.local"
+  DATABASE_NAME: "eventflow"
+  DATABASE_USER: "eventflow"
+  DATABASE_HOST: "postgres"
+  DATABASE_PORT: "5432"
+  POSTGRES_DB: "eventflow"
+  POSTGRES_USER: "eventflow"
+  REDIS_URL: "redis://redis:6379/0"
+  REDIS_SOCKET_CONNECT_TIMEOUT: "0.5"
+  REDIS_SOCKET_TIMEOUT: "0.5"
+  REDIS_MAX_CONNECTIONS: "50"
+  NOTIFICATION_SUMMARY_CACHE_TTL: "30"
+  NOTIFICATION_RATE_LIMIT: "60"
+  NOTIFICATION_RATE_WINDOW_SECONDS: "60"
+  KAFKA_NOTIFICATION_TOPIC: "notification.events"
+  KAFKA_CONSUMER_GROUP: "eventflow-notification-workers"
+  KAFKA_CLIENT_ID: "eventflow-backend"
+  KAFKA_REQUEST_TIMEOUT_MS: "10000"
+  KAFKA_DELIVERY_TIMEOUT_SECONDS: "15"
+  KAFKA_CONSUMER_POLL_TIMEOUT_MS: "1000"
+  KAFKA_BOOTSTRAP_TIMEOUT_MS: "5000"
+  OUTBOX_BATCH_SIZE: "25"
+  OUTBOX_POLL_INTERVAL_SECONDS: "1.0"
+  OUTBOX_MAX_ATTEMPTS: "5"
+  OUTBOX_BACKOFF_BASE_SECONDS: "2.0"
+  OUTBOX_BACKOFF_MAX_SECONDS: "60.0"
+  OUTBOX_BACKOFF_JITTER_SECONDS: "0.5"
+  OUTBOX_LOCK_TIMEOUT_SECONDS: "60.0"
+  EMAIL_PROVIDER: "console"
+  AWS_REGION: "ap-south-1"
+  SES_FROM_EMAIL: "no-reply@example.test"
+  NOTIFICATION_MAX_ATTEMPTS: "5"
+  NOTIFICATION_RETRY_BASE_SECONDS: "2.0"
+  NOTIFICATION_RETRY_MAX_SECONDS: "60.0"
+  NOTIFICATION_RETRY_JITTER_SECONDS: "0.5"
+  NOTIFICATION_DELIVERY_LOCK_TIMEOUT_SECONDS: "60.0"
+  NOTIFICATION_RETRY_BATCH_SIZE: "25"
+  NOTIFICATION_RETRY_POLL_INTERVAL_SECONDS: "1.0"
+
+postgres:
+  image:
+    repository: postgres
+    tag: "16-alpine"
+    pullPolicy: IfNotPresent
+  service:
+    port: 5432
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  probes:
+    readiness:
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      timeoutSeconds: 3
+    liveness:
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+
+redis:
+  image:
+    repository: redis
+    tag: "7-alpine"
+    pullPolicy: IfNotPresent
+  service:
+    port: 6379
+  # Ephemeral cache (30s TTL) and rate-limit windows (60s) only; PostgreSQL is durable.
+  args:
+    - redis-server
+    - --save
+    - ""
+    - --appendonly
+    - "no"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  probes:
+    readiness:
+      initialDelaySeconds: 3
+      periodSeconds: 5
+      timeoutSeconds: 3
+    liveness:
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 3
+
+kafka:
+  image:
+    repository: apache/kafka
+    tag: "4.4.0"
+    pullPolicy: IfNotPresent
+  service:
+    port: 9092
+    controllerPort: 9093
+  topic:
+    partitions: 3
+    replicationFactor: 1
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  initJob:
+    enabled: true
+    backoffLimit: 5
+    activeDeadlineSeconds: 180
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 300m
+        memory: 256Mi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+  probes:
+    readiness:
+      initialDelaySeconds: 15
+      periodSeconds: 10
+      timeoutSeconds: 5
+    liveness:
+      initialDelaySeconds: 30
+      periodSeconds: 15
+      timeoutSeconds: 5
+
+migrations:
+  enabled: true
+  backoffLimit: 3
+  activeDeadlineSeconds: 180
+  resources:
+    requests:
+      cpu: 100m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+
+backend:
+  image:
+    repository: eventflow-backend
+    tag: "local"
+    pullPolicy: IfNotPresent
+  # Ignored when autoscaling.backend.enabled is true (HPA owns replicas).
+  replicas: 2
+  service:
+    port: 8000
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  probes:
+    readiness:
+      initialDelaySeconds: 5
+      periodSeconds: 10
+      timeoutSeconds: 5
+    liveness:
+      initialDelaySeconds: 15
+      periodSeconds: 15
+      timeoutSeconds: 5
+
+outboxRelay:
+  image:
+    repository: eventflow-backend
+    tag: "local"
+    pullPolicy: IfNotPresent
+  # Safe to scale horizontally thanks to FOR UPDATE SKIP LOCKED + locked_by lease fencing.
+  replicas: 1
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  probes:
+    liveness:
+      initialDelaySeconds: 15
+      periodSeconds: 20
+      timeoutSeconds: 5
+
+# Phase 6 worker runs `--mode all`, handling both Kafka consumption and due PostgreSQL retries.
+# No separate retry Deployment is needed.
+notificationWorker:
+  image:
+    repository: eventflow-backend
+    tag: "local"
+    pullPolicy: IfNotPresent
+  # Ignored when autoscaling.notificationWorker.enabled is true (KEDA owns replicas).
+  replicas: 1
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 300m
+      memory: 256Mi
+  probes:
+    liveness:
+      initialDelaySeconds: 15
+      periodSeconds: 20
+      timeoutSeconds: 5
+
+frontend:
+  image:
+    repository: eventflow-frontend
+    tag: "local"
+    pullPolicy: IfNotPresent
+  replicas: 1
+  service:
+    port: 8080
+  resources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+  probes:
+    readiness:
+      initialDelaySeconds: 3
+      periodSeconds: 5
+      timeoutSeconds: 3
+    liveness:
+      initialDelaySeconds: 10
+      periodSeconds: 10
+      timeoutSeconds: 3
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: eventflow.local
+      paths:
+        - path: /api
+          pathType: Prefix
+          service: backend
+          port: 8000
+        - path: /
+          pathType: Prefix
+          service: frontend
+          port: 8080
+  tls: []
+
+autoscaling:
+  backend:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+  notificationWorker:
+    enabled: true
+    # Note: notification.events has 3 partitions by default.
+    # Replicas beyond topic.partitions (4..5) remain idle in the same consumer group
+    # unless you also increase Kafka topic partitions.
+    minReplicas: 1
+    maxReplicas: 5
+    lagThreshold: "10"
+    pollingInterval: 15
+    cooldownPeriod: 60
+    offsetResetPolicy: latest

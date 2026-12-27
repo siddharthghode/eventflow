@@ -1,0 +1,57 @@
+# Local Kind overrides.
+# Keep EMAIL_PROVIDER=console and avoid storing any real secrets here.
+
+config:
+  EMAIL_PROVIDER: "console"
+  DJANGO_DEBUG: "false"
+  # Lower rate limit default? No — keep 60/min for normal use; override temporarily during load tests if desired.
+  NOTIFICATION_RATE_LIMIT: "60"
+
+backend:
+  image:
+    pullPolicy: IfNotPresent
+
+outboxRelay:
+  image:
+    pullPolicy: IfNotPresent
+
+notificationWorker:
+  image:
+    pullPolicy: IfNotPresent
+
+frontend:
+  image:
+    pullPolicy: IfNotPresent
+
+postgres:
+  image:
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+
+redis:
+  image:
+    pullPolicy: IfNotPresent
+
+kafka:
+  image:
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 1Gi
+
+ingress:
+  enabled: false
+
+autoscaling:
+  backend:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 70
+  notificationWorker:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    lagThreshold: "10"
+    pollingInterval: 15
+    cooldownPeriod: 60

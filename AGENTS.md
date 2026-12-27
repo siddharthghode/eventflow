@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 8 — Local Kubernetes deployment on Kind.
-- Phase 0 — Architecture and Initialization was reviewed and completed by the developer on 2026-12-26. Phases 1 through 7 were implemented, tested, verified, and committed (`22875f5` for Phase 7) before Phase 8 began.
+- Current phase: Phase 9 — Helm chart and autoscaling (HPA + KEDA).
+- Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -279,6 +279,7 @@ eventflow/
 - Implement HPA.
 - Implement KEDA event-driven scaling.
 - Test worker scaling under load.
+- **Verified in this repository:** `infrastructure/helm/eventflow/` (`Chart.yaml`, `values.yaml`, `values-local.yaml`, templates including HPA, KEDA `ScaledObject`, `post-install,post-upgrade` hooks, FQDN Kafka advertised listener), `docs/commands.md` permanent command reference, modular scripts under `scripts/`, `metrics-server v0.9.2`, and `kedacore/keda 2.21.2`. Verified `helm lint`, `helm template`, `shellcheck`, smoke test, `helm upgrade`/`rollback`, `helm uninstall`+reinstall persistence (`62` rows intact), and live KEDA Kafka lag scaling (`1 -> 3` replicas, zero duplicates). Ready for developer review.
 
 ### Phase 10 — CI/CD
 
@@ -355,6 +356,7 @@ eventflow/
 23. Do not create unnecessary abstractions or dependencies.
 24. Update README.md when implementation changes usage.
 25. Update AGENTS.md after completing a phase.
+26. Maintain `docs/commands.md` as the single permanent command reference during and after every phase; do not create competing command docs.
 
 ## 9. Mandatory Response Format
 
@@ -411,14 +413,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 8 — Local Kubernetes deployment on Kind.
+Current phase: Phase 9 — Helm chart and autoscaling (HPA + KEDA).
 
-Last verified completed phases: Phases 0–7 completed and committed (`22875f5` for Phase 7).
+Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8).
 
-Phase 8 status: Kind cluster `eventflow` (`kind v0.33.0`, `kindest/node:v1.37.0`, single control-plane) and plain YAML manifests under `infrastructure/kubernetes/base/` (managed via Kustomize) are implemented and verified. All 5 local images (`eventflow-backend:local`, `eventflow-frontend:local`, `postgres:16-alpine`, `redis:7-alpine`, `apache/kafka:4.4.0`) were loaded into Kind with `imagePullPolicy: IfNotPresent`. Full E2E delivery via `kubectl port-forward svc/frontend`, self-healing on Pod deletion, and PVC persistence are verified. See `docs/kubernetes.md` and `docs/progress.md`. Ready for developer review; no commit or push was made for Phase 8.
+Phase 9 status: Helm chart `infrastructure/helm/eventflow/`, permanent command reference `docs/commands.md`, and modular automation scripts (`scripts/lib/`, `cluster/`, `docker/`, `kubernetes/`, `helm/`, `test/`) are implemented and verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`). Kustomize manifests under `infrastructure/kubernetes/base/` are preserved as fallback; Helm is now the recommended deployment method.
 
-`frontend.yaml` mounts a `frontend-nginx-config` ConfigMap overriding Docker's `127.0.0.11` resolver with `proxy_pass http://backend:8000;`. `backend.yaml` probes send `Host: backend` so strict `DJANGO_ALLOWED_HOSTS` remains intact. Real `infrastructure/kubernetes/**/secret.yaml` files are Git-ignored.
+Verified: `helm lint`, `helm template` (`1146` lines), `bash -n`, `shellcheck -e SC1091`, frontend tests (`12/12`), live smoke test, `helm upgrade` (rev 2) and `helm rollback` (rev 3), `helm uninstall`+reinstall PVC/DB/Kafka persistence (`62` rows intact), backend HPA active (`cpu: 1%/70%`, `2–5` replicas), and live KEDA Kafka lag scaling (`notification-worker` `1 -> 3` replicas, `3` distinct consumers across partitions `0/1/2`, zero duplicate deliveries). Backend unit tests on host were blocked by Postgres role `CREATEDB` permission. See `docs/progress.md` and `docs/commands.md`.
 
-Do not begin Phase 9 until the developer reviews and approves Phase 8. No Helm, HPA, KEDA, Argo CD, Ingress controller, managed databases/Kafka, or AWS resources were introduced.
+Do not begin Phase 10 until the developer reviews and approves Phase 9. No Argo CD, Jenkins, Terraform, or AWS resources were introduced.
 
-Next task: developer review of the Phase 8 implementation and verification.
+Next task: developer review of the Phase 9 implementation and verification.

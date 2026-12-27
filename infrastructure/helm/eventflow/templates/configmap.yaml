@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eventflow-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.labels" . | nindent 4 }}
+data:
+  {{- range $key, $val := .Values.config }}
+  {{ $key }}: {{ $val | quote }}
+  {{- end }}
+  # FQDN so both in-namespace workloads and cross-namespace clients (KEDA operator) resolve Kafka.
+  KAFKA_BOOTSTRAP_SERVERS: {{ include "eventflow.kafkaBootstrap" . | quote }}

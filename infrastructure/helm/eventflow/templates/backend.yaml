@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "backend" "context" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: {{ .Values.backend.service.port }}
+      targetPort: {{ .Values.backend.service.port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "backend" "context" .) | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.backend.enabled }}
+  replicas: {{ .Values.backend.replicas }}
+  {{- end }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        {{- include "eventflow.componentLabels" (dict "name" "backend" "context" .) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.backend.terminationGracePeriodSeconds }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        - name: wait-for-dependencies
+          image: {{ include "eventflow.image" .Values.backend.image | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: {{ .Values.secrets.existingSecret }}
+          command:
+            - python
+            - -c
+            - |
+              import os, time, psycopg, redis
+              while True:
+                  try:
+                      with psycopg.connect(
+                          dbname=os.environ["DATABASE_NAME"],
+                          user=os.environ["DATABASE_USER"],
+                          password=os.environ["DATABASE_PASSWORD"],
+                          host=os.environ["DATABASE_HOST"],
+                          port=os.environ["DATABASE_PORT"],
+                          connect_timeout=3,
+                      ) as conn:
+                          with conn.cursor() as cur:
+                              cur.execute("SELECT 1 FROM notifications_notificationdelivery LIMIT 1")
+                      redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=2).ping()
+                      print("Database schema and Redis are ready.")
+                      break
+                  except Exception as exc:
+                      print(f"Waiting for DB/schema/Redis: {exc}")
+                      time.sleep(2)
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: backend
+          image: {{ include "eventflow.image" .Values.backend.image | quote }}
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.backend.service.port }}
+          envFrom:
+            - configMapRef:
+                name: eventflow-config
+            - secretRef:
+                name: {{ .Values.secrets.existingSecret }}
+          readinessProbe:
+            httpGet:
+              path: /api/health/
+              port: {{ .Values.backend.service.port }}
+              httpHeaders:
+                - name: Host
+                  value: backend
+            initialDelaySeconds: {{ .Values.backend.probes.readiness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.backend.probes.readiness.periodSeconds }}
+            timeoutSeconds: {{ .Values.backend.probes.readiness.timeoutSeconds }}
+          livenessProbe:
+            httpGet:
+              path: /api/health/
+              port: {{ .Values.backend.service.port }}
+              httpHeaders:
+                - name: Host
+                  value: backend
+            initialDelaySeconds: {{ .Values.backend.probes.liveness.initialDelaySeconds }}
+            periodSeconds: {{ .Values.backend.probes.liveness.periodSeconds }}
+            timeoutSeconds: {{ .Values.backend.probes.liveness.timeoutSeconds }}
+          resources:
+            {{- toYaml .Values.backend.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

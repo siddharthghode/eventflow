@@ -1,0 +1,21 @@
+EventFlow release "{{ .Release.Name }}" has been installed in namespace "{{ .Release.Namespace }}".
+
+1. Check rollout and autoscaling status:
+   ./scripts/kubernetes/status.sh
+
+2. Access the dashboard and API locally:
+   ./scripts/kubernetes/port-forward.sh
+   # Dashboard: http://127.0.0.1:8080
+   # Direct backend docs: kubectl port-forward -n {{ .Release.Namespace }} svc/backend 8000:8000
+
+3. Notes on autoscaling:
+   {{- if .Values.autoscaling.backend.enabled }}
+   - Backend HPA: {{ .Values.autoscaling.backend.minReplicas }}-{{ .Values.autoscaling.backend.maxReplicas }} replicas at {{ .Values.autoscaling.backend.targetCPUUtilizationPercentage }}% CPU.
+   {{- end }}
+   {{- if .Values.autoscaling.notificationWorker.enabled }}
+   - Notification worker KEDA ScaledObject: {{ .Values.autoscaling.notificationWorker.minReplicas }}-{{ .Values.autoscaling.notificationWorker.maxReplicas }} replicas (lag threshold {{ .Values.autoscaling.notificationWorker.lagThreshold }}).
+   - Kafka topic "{{ .Values.config.KAFKA_NOTIFICATION_TOPIC }}" has {{ .Values.kafka.topic.partitions }} partitions; replicas above that count remain idle in the same consumer group.
+   {{- end }}
+
+4. Persistent storage:
+   - Uninstalling the release with `helm uninstall` does NOT delete StatefulSet PVCs (postgres-data-postgres-0, kafka-data-kafka-0).

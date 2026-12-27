@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 8 — Local Kubernetes deployment on Kind using plain YAML manifests. Phases 0 through 7 were completed and committed (`22875f5` for Phase 7) before this phase.
+**Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA) on Kind. Phases 0 through 8 were completed and committed (`91d5182` for Phase 8). See [docs/commands.md](docs/commands.md) for the single permanent command reference.
 
 ## Implemented in Phase 1
 
@@ -249,21 +249,20 @@ docker compose ps
 
 Open `http://127.0.0.1:8080` for the React dashboard (proxying `/api/` to Gunicorn) or `http://127.0.0.1:8000/api/docs/` for Swagger UI. Stop cleanly with `docker compose down` (keeps data). Avoid `docker compose down -v` unless you intend to delete all local PostgreSQL and Kafka volumes. Full guide: [docs/docker.md](docs/docker.md).
 
-## Run on local Kubernetes with Kind (Phase 8)
+## Run on local Kubernetes with Helm and autoscaling (Phase 9 — recommended)
 
-Plain Kubernetes manifests (with Kustomize) live under `infrastructure/kubernetes/`:
+The EventFlow Helm chart lives under `infrastructure/helm/eventflow/` and adds `backend` CPU HPA (`2–5` replicas at `70%` CPU) plus `notification-worker` KEDA Kafka-lag scaling (`1–5` replicas, `lagThreshold: "10"`):
 
 ```bash
-kind create cluster --name eventflow --config infrastructure/kubernetes/kind-config.yaml
-kind load docker-image eventflow-backend:local --name eventflow
-kind load docker-image eventflow-frontend:local --name eventflow
-# Load postgres:16-alpine, redis:7-alpine, apache/kafka:4.4.0 (see docs/kubernetes.md)
-# Create secret "eventflow-secrets" in namespace "eventflow" (see docs/kubernetes.md)
-kubectl apply -k infrastructure/kubernetes/base
-kubectl port-forward -n eventflow svc/frontend 8080:8080
+./scripts/k8s-metrics.sh install     # Pinned metrics-server v0.9.2 for Kind (required for HPA / kubectl top)
+./scripts/helm/install-keda.sh       # Pinned kedacore/keda 2.21.2 in namespace "keda"
+./scripts/helm/install.sh            # Lint, ensure Secret, deploy Helm chart, wait until ready
+./scripts/test/smoke-test.sh         # End-to-end API -> Outbox -> Kafka -> Worker check
+./scripts/kubernetes/port-forward.sh # http://127.0.0.1:8080 -> svc/frontend:8080
+./scripts/kubernetes/status.sh       # Nodes, pods, PVCs, Jobs, HPA, KEDA, Kafka lag, top
 ```
 
-Full beginner-friendly Kubernetes guide: [docs/kubernetes.md](docs/kubernetes.md).
+All commands (including Kustomize, Compose, cluster stop/start, logs, load generation, upgrade, rollback, and safe cleanup) are maintained in [docs/commands.md](docs/commands.md). Kustomize guide: [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Development roadmap
 

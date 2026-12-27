@@ -1,0 +1,24 @@
+{{- if .Values.autoscaling.notificationWorker.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: notification-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "notification-worker" "context" .) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: notification-worker
+  pollingInterval: {{ .Values.autoscaling.notificationWorker.pollingInterval }}
+  cooldownPeriod: {{ .Values.autoscaling.notificationWorker.cooldownPeriod }}
+  minReplicaCount: {{ .Values.autoscaling.notificationWorker.minReplicas }}
+  maxReplicaCount: {{ .Values.autoscaling.notificationWorker.maxReplicas }}
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ include "eventflow.kafkaBootstrap" . | quote }}
+        consumerGroup: {{ .Values.config.KAFKA_CONSUMER_GROUP | quote }}
+        topic: {{ .Values.config.KAFKA_NOTIFICATION_TOPIC | quote }}
+        lagThreshold: {{ .Values.autoscaling.notificationWorker.lagThreshold | quote }}
+        offsetResetPolicy: {{ .Values.autoscaling.notificationWorker.offsetResetPolicy | quote }}
+{{- end }}

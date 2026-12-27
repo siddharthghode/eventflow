@@ -2,57 +2,57 @@
 
 ## Current position
 
-- **Current phase:** Phase 8 — Local Kubernetes deployment on Kind.
-- **Last verified completed phases:** Phases 0–7 completed and committed (`22875f5` for Phase 7).
-- **Phase 8 status:** Implemented and verified on a live local Kind cluster (`eventflow`, `kind v0.33.0`, `kindest/node:v1.37.0`). Full E2E pipeline, self-healing on Pod deletion, and PVC persistence passed. Ready for developer review.
-- **Git:** No commit or push was made for Phase 8.
+- **Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA).
+- **Last verified completed phases:** Phases 0–8 completed and committed (`91d5182` for Phase 8).
+- **Phase 9 status:** Implemented and verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`). Kustomize manifests under `infrastructure/kubernetes/base/` are retained intact; Helm (`infrastructure/helm/eventflow/`) is now the recommended deployment method. Ready for developer review.
+- **Git:** No commit or push was made for Phase 9 (or prior uncommitted `scripts/k8s-local.sh` / `scripts/k8s-metrics.sh` edits).
 
-## Phase 8 implementation
+## Phase 9 implementation
 
-- Added `infrastructure/kubernetes/kind-config.yaml` (single control-plane node).
-- Added plain Kubernetes YAML manifests under `infrastructure/kubernetes/base/` (applied via Kustomize):
-  - `namespace.yaml` (`eventflow` namespace).
-  - `configmap.yaml` (`eventflow-config`: non-sensitive Django, DB, Redis, Kafka, outbox, email, and worker settings).
-  - `secret.example.yaml` (template only; excluded from `kustomization.yaml`; real `infrastructure/kubernetes/**/secret.yaml` files are Git-ignored).
-  - `postgres.yaml` (`StatefulSet` + `1Gi` `ReadWriteOnce` PVC + `ClusterIP` Service `postgres:5432`, `PGDATA=/var/lib/postgresql/data/pgdata`).
-  - `redis.yaml` (ephemeral `Deployment` + `ClusterIP` Service `redis:6379`, `--save "" --appendonly no`, non-root UID `999`).
-  - `kafka.yaml` (single-node KRaft `StatefulSet` + `1Gi` `ReadWriteOnce` PVC + `ClusterIP` Service `kafka:9092`, non-root UID `1000` with `fsGroup: 1000`, `KAFKA_LOG_DIRS=/var/lib/kafka/data/kraft-logs`).
-  - `kafka-init-job.yaml` (Job `eventflow-kafka-init`, waits for `kafka:9092` then creates `notification.events` with 3 partitions idempotently).
-  - `migration-job.yaml` (Job `eventflow-migrate`, waits for PostgreSQL then runs `python manage.py migrate --noinput`).
-  - `backend.yaml` (Deployment + `ClusterIP` Service `backend:8000`, `wait-for-dependencies` initContainer, HTTP probes with `Host: backend` to preserve strict `DJANGO_ALLOWED_HOSTS`).
-  - `outbox-relay.yaml` (Deployment with `wait-for-dependencies` initContainer, process liveness probe on `/proc/1/cmdline`, no Service).
-  - `notification-worker.yaml` (Deployment with 1 replica, `wait-for-dependencies` initContainer, process liveness probe on `/proc/1/cmdline`, no Service).
-  - `frontend.yaml` (`frontend-nginx-config` ConfigMap overriding Docker's `127.0.0.11` resolver with `proxy_pass http://backend:8000;` + Deployment + `ClusterIP` Service `frontend:8080`, non-root UID `101`).
-  - `kustomization.yaml`.
-- Added `infrastructure/kubernetes/**/secret.yaml` to `.gitignore`.
-- Added beginner-friendly `docs/kubernetes.md`; updated `README.md`, `docs/architecture.md`, and `AGENTS.md`.
+- **Helm chart (`infrastructure/helm/eventflow/`):**
+  - `Chart.yaml`, `values.yaml`, `values-local.yaml`.
+  - Templates: `_helpers.tpl`, `namespace.yaml` (`namespace.create: false` default), `configmap.yaml` (sets `KAFKA_BOOTSTRAP_SERVERS` to FQDN `kafka.<ns>.svc.cluster.local:9092`), `postgres.yaml` (`StatefulSet` + `1Gi` PVC), `redis.yaml` (ephemeral `Deployment`), `kafka.yaml` (KRaft `StatefulSet` + `1Gi` PVC, advertises FQDN for cross-namespace KEDA access), `kafka-init-job.yaml` and `migration-job.yaml` (`post-install,post-upgrade` hooks with `before-hook-creation`), `backend.yaml` (omits static `replicas` when HPA is enabled; `checksum/config` annotation; `RollingUpdate` strategy), `outbox-relay.yaml`, `notification-worker.yaml` (omits static `replicas` when KEDA is enabled; Phase 6 `--mode all` covers due retries without a separate retry Deployment), `frontend.yaml` (K8s Nginx ConfigMap override), `ingress.yaml` (disabled by default), `hpa.yaml` (`autoscaling/v2`, `2–5` replicas at `70%` CPU), `keda-scaledobject.yaml` (`keda.sh/v1alpha1`, `1–5` replicas, `lagThreshold: "10"`), `NOTES.txt`.
+  - No secrets stored in Helm values; references `secrets.existingSecret` (`eventflow-secrets`).
+- **Permanent command reference:** Created `docs/commands.md` and added Rule 26 in `AGENTS.md` making it mandatory to maintain across every phase.
+- **Reusable scripts (executable, `bash -n` and `shellcheck -e SC1091` clean):**
+  - `scripts/lib/common.sh` (shared helpers, repo-root resolution, `confirm_destructive`).
+  - `scripts/cluster/{create,start,stop,delete}.sh` (`start`/`stop` wrap Kind's Docker node containers; `delete` requires confirmation).
+  - `scripts/docker/{build,load-images}.sh` (automatic `ctr --namespace=k8s.io images import --platform <arch>` fallback).
+  - `scripts/kubernetes/{deploy,status,logs,port-forward}.sh`.
+  - `scripts/helm/{install-keda,install,upgrade,uninstall}.sh` (`install-keda.sh` pins `2.21.2`; `uninstall.sh` requires confirmation and keeps PVCs).
+  - `scripts/test/{smoke-test,generate-load}.sh` (console email provider only; no real emails).
+  - Pinned `metrics-server` to `v0.9.2`, fixed the JSON patch syntax bug, and made patching idempotent in `scripts/k8s-metrics.sh`.
 
 ## Verification results
 
-- `kubectl kustomize infrastructure/kubernetes/base`: rendered cleanly.
-- Kind cluster `eventflow` created with `kind v0.33.0` (`kindest/node:v1.37.0`).
-- Loaded local images into Kind (`eventflow-backend:local` and `eventflow-frontend:local` via `kind load docker-image`; `postgres:16-alpine`, `redis:7-alpine`, and `apache/kafka:4.4.0` imported via `ctr --namespace=k8s.io images import --platform linux/amd64 -` due to Docker's multi-arch `containerd-snapshotter` digest check).
-- Created random local `eventflow-secrets` via `kubectl create secret generic`.
-- `kubectl apply -k infrastructure/kubernetes/base`:
-  - `job.batch/eventflow-migrate`: `Complete 1/1` (`19s`).
-  - `job.batch/eventflow-kafka-init`: `Complete 1/1` (`52s`).
-  - PVCs `postgres-data-postgres-0` and `kafka-data-kafka-0`: both `Bound` (`1Gi`, `RWO`, StorageClass `standard`).
-  - All 7 long-running Pods (`postgres-0`, `kafka-0`, `redis`, `backend`, `outbox-relay`, `notification-worker`, `frontend`): `1/1 Running` (`0` restarts after probe `Host: backend` fix).
-- End-to-end test via `kubectl port-forward -n eventflow svc/frontend 18080:8080`:
-  - `/healthz` → `ok`, `/api/health/` → `{"status": "ok", "database": "ok", "redis": "ok"}`, `/notifications` SPA fallback → HTTP `200`.
-  - Registered user → JWT → tenant → API key → created notification `7318aae0-15d7-4aac-bf0f-e8aac02ff9cd` (`pending`) → outbox `821414ac-3d98-4323-8841-ad72d8d61f90` (`published`, `attempts=1`) → Kafka → worker → `NotificationDelivery` (`delivered`, `console-8288d18d-237c-46a3-87c1-d249d85da3ec`, `attempts=1`) → `Notification.status == "delivered"`, summary `delivered=1`.
-- Self-healing & PVC persistence test: deleted `postgres-0`, `kafka-0`, and `notification-worker`; Kubernetes recreated all three cleanly (`1/1 Running`, `0` restarts). Database counts (`1` notification, `1` published outbox, `1` delivered record) and Kafka consumer group offset (`partition 0: CURRENT-OFFSET=1, LOG-END-OFFSET=1, LAG=0`) persisted intact.
-- Issue caught and fixed during deployment: kubelet HTTP probes send the Pod IP as `Host`, causing Django `400 DisallowedHost`; added `httpHeaders: [{ name: Host, value: backend }]` to `backend.yaml` probes rather than weakening `DJANGO_ALLOWED_HOSTS`.
-- Existing Docker Compose volumes (`eventflow_postgres_data`, `eventflow_kafka_data`) were untouched.
-- Kind cluster `eventflow` is left running for developer review.
+- `helm lint infrastructure/helm/eventflow -f infrastructure/helm/eventflow/values-local.yaml`: `1 chart(s) linted, 0 chart(s) failed`.
+- `helm template`: rendered `1146` lines cleanly.
+- `bash -n` and `shellcheck -e SC1091` across all scripts: passed with zero warnings/errors.
+- Frontend tests (`cd frontend && npm test`): **12/12 passed**.
+- Backend unit tests (`config.settings.testing` on host): **blocked by host Postgres permissions** (`permission denied to create database`; 86 tests found, not executed).
+- `metrics-server v0.9.2` verified: `kubectl top nodes` and `kubectl top pods -n eventflow` report real CPU/RAM metrics.
+- `kedacore/keda 2.21.2` installed in `keda` namespace: all 3 KEDA pods `1/1 Running`, all 6 `keda.sh` CRDs registered.
+- Clean Kustomize → Helm transition verified: PVCs (`postgres-data-postgres-0`, `kafka-data-kafka-0`) and `eventflow-secrets` preserved; `eventflow-migrate` (`Complete`) and `eventflow-kafka-init` (`Complete`) hooks finished cleanly without `--wait` deadlock.
+- `./scripts/test/smoke-test.sh` against Helm stack: **PASS** (`180f8bd2-2e95-482e-adc9-e227e927d4bd` delivered, `summary={'total': 1, 'pending': 0, 'processing': 0, 'delivered': 1, 'failed': 0}`).
+- `helm upgrade` (rev 2, `NOTIFICATION_SUMMARY_CACHE_TTL=45`) and `helm rollback eventflow 1` (rev 3): both passed cleanly.
+- **Live KEDA Kafka lag autoscaling test:**
+  - Enqueued 60 console notifications via `./scripts/test/generate-load.sh 60`.
+  - `keda-hpa-notification-worker` scaled `notification-worker` from **`1` → `3` replicas** (`SuccessfulRescale: external metric s0-kafka-notification-events above target`), with 3 distinct consumers attached to partitions `0`, `1`, and `2`.
+  - Deduplication verified: `notifications_total=62`, `notifications_delivered=62`, `outbox_published=62`, `deliveries_total=62`, `deliveries_distinct_notif=62` (**zero duplicates**), `LAG=0`.
+  - HPA entered `ScaleDownStabilized` (default `300s` stabilization window when `minReplicaCount=1`).
+- **`helm uninstall` + `helm install` persistence test:** PVCs (`162m` age) and all `62` DB rows + Kafka offsets (`partition 0: 1`, `partition 1: 61`, `LAG=0`) survived intact.
+- **Observed resource usage (`kubectl top`):**
+  - Node `eventflow-control-plane`: `874m` CPU (`7%`), `2540Mi` RAM (`16%`).
+  - Pods: `backend` (`6m`/`119Mi`, `2m`/`119Mi`), `frontend` (`1m`/`9Mi`), `kafka-0` (`329m`/`616Mi`), `notification-worker` (`7m`/`73Mi`), `outbox-relay` (`4m`/`61Mi`), `postgres-0` (`13m`/`23Mi`), `redis` (`11m`/`8Mi`).
 
 ## Known limitations
 
-- Single control-plane Kind node, single-replica PostgreSQL, and single-node KRaft Kafka (`replication-factor=1`).
-- Worker liveness probes verify process presence only (`/proc/1/cmdline`); deep lag/throughput metrics arrive in Phase 12.
-- Plaintext internal Kafka, HTTP only, and `EMAIL_PROVIDER=console` for local development.
-- No Helm, HPA, KEDA, Argo CD, Ingress controller, or AWS resources were introduced.
+- **Backend CPU HPA scale-up not load-tested:** HPA is active (`cpu: 1%/70%`, `min=2`, `max=5`, `replicas=2`), but synthetic CPU load was not run against Gunicorn because the local rate limit is `60/min` and Locust arrives in Phase 15.
+- **KEDA `2.21.2` admission warning:** With `minReplicaCount: 1` (no `idleReplicaCount`), `pollingInterval` and `cooldownPeriod` only control status/event refresh; HPA's sync period and `behavior.scaleDown.stabilizationWindowSeconds` (default `300s`) govern scaling and scale-down delay.
+- **Kafka partitions vs. `maxReplicaCount`:** `notification.events` has `3` partitions while `maxReplicaCount` is `5`; replicas 4–5 remain idle unless topic partitions are increased.
+- Single control-plane Kind node, single-replica PostgreSQL, single-node KRaft Kafka (`replication-factor=1`), `EMAIL_PROVIDER=console`, no Ingress controller.
+- No Argo CD, Jenkins, Terraform, or AWS resources introduced yet.
 
 ## Next task
 
-Developer review of Phase 8. Do not begin Phase 9 (Helm and Autoscaling) without approval.
+Developer review of Phase 9. Do not begin Phase 10 (CI/CD) without approval.
