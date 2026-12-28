@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Shared helper functions for EventFlow scripts.
+# Variables below are consumed by caller scripts that source this file.
+# shellcheck disable=SC2034
 
 CLUSTER_NAME="${EVENTFLOW_KIND_CLUSTER:-eventflow}"
 NAMESPACE="${EVENTFLOW_NAMESPACE:-eventflow}"

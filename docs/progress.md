@@ -27,7 +27,8 @@
   - Loaded both images into `kind-eventflow` and upgraded release `eventflow` to **revision 4**.
   - Verified live Deployment images all match `f144c6346e50` and `configmap/eventflow-config` reports `EVENTFLOW_DEPLOYED_COMMIT=f144c6346e50`.
   - `./scripts/ci/smoke-test.sh`: **PASS** (`7216fbd3-9c03-42d1-8b70-734fc7155614` delivered).
-- **Not executed yet (requires manual run):** GitHub-hosted Actions run (requires push to GitHub) and live Jenkins controller UI build/approval gate (requires building/starting `cicd/jenkins/compose.yaml`).
+- **GitHub Actions CI run `52243694835` (`78ff2ab`):** `backend-ci` **PASSED** (`40s`), `frontend-ci` **PASSED** (`11s`), `infra-validation` failed on `shellcheck -e SC1091` reporting 5 `SC2034` warnings in sourced library `scripts/lib/common.sh`. Fixed by scoping `# shellcheck disable=SC2034` to `scripts/lib/common.sh` (keeping `SC2034` active on all other scripts); push pending developer approval to re-run CI.
+- **Not executed yet (requires manual run):** Live Jenkins controller UI build/approval gate (requires building/starting `cicd/jenkins/compose.yaml`).
 - **Known limitations:** No Trivy/Checkov/SonarQube scans yet, no Ruff/ESLint configured in app lockfiles, Docker socket mount in local Jenkins is root-equivalent (local dev only), and Helm rollback does not revert database migrations.
 
 ## Phase 9 implementation
