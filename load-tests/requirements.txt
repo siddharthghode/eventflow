@@ -1,0 +1,5 @@
+# Pinned compatible dependencies for EventFlow Locust load tests (Python 3.14 tested).
+locust==2.48.0
+requests==2.34.2
+gevent==26.9.0
+geventhttpclient==2.7.1

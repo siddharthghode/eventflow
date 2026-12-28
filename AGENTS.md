@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
-- Last verified completed phases: Phases 0–13 completed and committed (`fd4e50b`).
+- Current phase: Phase 15 — Load Testing and Performance Optimization (local Kind + Locust).
+- Last verified completed phases: Phases 0–14 completed and committed (`da60e89`).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -330,6 +330,7 @@ eventflow/
 - Test worker scaling and failure recovery.
 - Optimize performance and AWS costs.
 - Finalize documentation and portfolio demonstration.
+- **Verified in this repository (2026-12-28):** Local Kind + Locust only (**no AWS, no Karpenter, no new observability tools, no real emails, zero data deleted**). Added `load-tests/` (`locustfile.py`, pinned `requirements.txt` with `locust==2.48.0`, `scenarios/{health_load,api_load,notification_load}.py`, `scripts/{setup.sh,provision_test_data.py,run_load_test.sh,collect_metrics.sh,test_failure_recovery.sh}`, `results/.gitkeep`, `report-template.md`, `README.md`), updated `.gitignore`, `docs/commands.md`, `docs/progress.md`, `docs/architecture.md`, and `README.md`. Verified: smoke (`10u/30s`, `10.40 RPS`, `0%` err, p50 `29ms`/p95 `730ms`), JWT vs API-key (`12.45` vs `4.20 RPS`, p50 `30ms` vs `1300ms` PBKDF2 overhead), moderate (`30u/60s`, `24.38 RPS`, `0%` err, p50 `180ms`/p95 `1100ms`), HPA (`backend` `1→3→2→1`), KEDA (`notification-worker` `1→3`, `30/10 avg`, `180` burst drained to `LAG=0`, `820/820/820` zero duplicates), 4/4 failure recovery (`backend` restart `8s`, worker restart `12s`, outage pause/resume `15` drained `835/835/835`, duplicate replay deduplicated `1`), backend tests (`94` found / `91` passed / `3` skipped Kafka), frontend (`12/12`, build `240ms`), Helm/Kustomize/ShellCheck **PASS**, Argo CD `Synced`+`Healthy`. Stress (`100u`) guarded & intentionally not run on single-node Kind where `postgres-0` hit `454m/500m` CPU. Ready for developer review.
 
 ## 8. Mandatory Agent Rules
 
@@ -415,14 +416,12 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
+Current phase: Phase 15 — Load Testing and Performance Optimization (local Kind + Locust).
 
-Last verified completed phases: Phases 0–13 completed and committed (`fd4e50b`).
+Last verified completed phases: Phases 0–14 completed and committed (`da60e89`).
 
-Phase 14 status: Local AWS EKS deployment configuration, security hardening, Trivy CI scanning, manual OIDC ECR publishing workflow, External Secrets Operator, AWS Load Balancer Controller, Helm managed-service toggles, `scripts/aws/smoke-test.sh`, and documentation (`docs/aws-deployment.md`, `docs/aws-security.md`, approval checklist in `docs/aws-cost-estimation.md`) are implemented and verified locally (2026-12-28). **Zero billable AWS resources created**, no `terraform apply`/`destroy`, no ECR push, and no real emails sent.
+Phase 15 status: Local Locust load-testing suite (`load-tests/`), failure recovery checks, PostgreSQL `EXPLAIN ANALYZE` review, HPA/KEDA live verification, benchmark report template, and documentation updates (`docs/commands.md`, `docs/progress.md`, `docs/architecture.md`, `README.md`, `load-tests/README.md`) are implemented and verified locally (2026-12-28). **Zero AWS resources used**, no Karpenter installed, no new observability tools added, no real emails sent, no persistent data deleted, and not committed/pushed.
 
-Verified (2026-12-28): `./terraform/scripts/validate.sh` (**PASS**), `bash -n` + `shellcheck -e SC1091` (all scripts including `scripts/aws/smoke-test.sh`), `helm lint` + `helm template` (both local Kind and `aws-dev`), `kubectl kustomize`, workflow & AWS GitOps YAML, hardened Docker builds (`HEALTHCHECK` + non-root), **94/94 backend tests (`5.270s`)**, `config.settings.production` `manage.py check --deploy` (**0 errors**, intentional `security.W021` `SECURE_HSTS_PRELOAD=False`), **12/12 frontend tests** + Vite build (`285ms`), and local Kind Argo CD `Synced` + `Healthy` + `./scripts/ci/smoke-test.sh` (**PASS**). `trivy`, `checkov`, and `tflint` are not installed locally (configured in GitHub Actions). Live AWS/EKS/RDS/ElastiCache/MSK/SES/ECR integrations remain unverified until explicitly approved; Phase 14/prod MSK IAM requires `aws-msk-iam-sasl-signer-python`.
+Verified (2026-12-28): Smoke (`10u/30s`, `10.40 RPS`, `0%` err, p50 `29ms`/p95 `730ms`), JWT vs API-key (`12.45` vs `4.20 RPS`, p50 `30ms` vs `1300ms`), moderate (`30u/60s`, `24.38 RPS`, `0%` err, p50 `180ms`/p95 `1100ms`, `postgres-0` `454m/500m` CPU, Redis `~86.4%` hits), HPA `backend` **`1 → 3 → 2 → 1`**, KEDA `notification-worker` **`1 → 3`** (`30/10 avg`, `180` burst drained to `LAG=0` in `~18s`, `820/820/820` zero duplicates), 4/4 failure recovery (`backend` restart `8s`, worker restart `12s`, outage `15` drained `835/835/835`, duplicate replay dedup `1`), backend tests (`Found 94`, `Ran 91 in 3.606s`, `OK (skipped=3)`), frontend (`12/12`, build `240ms`), Helm/Kustomize/ShellCheck **PASS**, Argo CD `Synced` + `Healthy`. Stress test (`100u`) is guarded by `ALLOW_STRESS_TEST=true` and was intentionally not run on the single-node Kind cluster. Live EventFlow pods still run `f144c6346e50` (pre-Phase 12 `/metrics`).
 
-Do not run `terraform apply`, push to ECR, or start Phase 15 until the developer reviews and approves Phase 14 and the AWS cost estimate.
-
-Next task: developer review of Phase 14 (commit/push to run CI Trivy/Checkov/TFLint scans, then review cost approval checklist before any AWS provisioning).
+Next task: developer review of Phase 15 (decide whether to implement measured optimizations such as `DATABASE_CONN_MAX_AGE`, persistent `KafkaProducer`, or API-key auth caching, and review before committing/pushing).

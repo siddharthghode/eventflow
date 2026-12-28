@@ -577,6 +577,42 @@ DATABASE_PASSWORD=replace-with-local-check-password \
 
 ---
 
-## 20. Future phases (not implemented yet)
+## 20. Load testing and failure recovery (Phase 15 — local Kind)
 
-- **Phase 15 — Advanced Scaling & Load Testing:** Karpenter, Locust load tests, performance/cost optimization.
+See [load-tests/README.md](../load-tests/README.md) and [load-tests/report-template.md](../load-tests/report-template.md). Uses synthetic `@example.test` recipients and `EMAIL_PROVIDER=console` only — never sends real emails and never uses AWS.
+
+```bash
+# Install pinned Locust dependencies into isolated load-tests/.venv/
+./load-tests/scripts/setup.sh
+
+# Collect point-in-time snapshot (top, HPA, KEDA, Kafka lag, PG counts/connections, Redis)
+./load-tests/scripts/collect_metrics.sh
+
+# Smoke test (10 users, 30s, JWT, all scenarios)
+./load-tests/scripts/run_load_test.sh smoke
+
+# Moderate load test (30 users, 60s, JWT, all scenarios)
+./load-tests/scripts/run_load_test.sh moderate
+
+# Compare JWT vs API-key (PBKDF2) auth overhead
+LOADTEST_TAGS=api LOADTEST_AUTH_MODE=jwt ./load-tests/scripts/run_load_test.sh smoke
+LOADTEST_TAGS=api LOADTEST_AUTH_MODE=apikey ./load-tests/scripts/run_load_test.sh smoke
+
+# Stress test (100 users — guarded; stop if local resources saturate)
+ALLOW_STRESS_TEST=true ./load-tests/scripts/run_load_test.sh stress
+
+# Trigger controlled Kafka lag burst (console provider; tests KEDA scaling)
+./scripts/test/generate-load.sh 180
+
+# Non-destructive failure recovery suite (api, worker, outage, duplicate)
+./load-tests/scripts/test_failure_recovery.sh all
+./load-tests/scripts/test_failure_recovery.sh api
+./load-tests/scripts/test_failure_recovery.sh worker
+./load-tests/scripts/test_failure_recovery.sh outage
+./load-tests/scripts/test_failure_recovery.sh duplicate
+```
+
+## 21. Future work
+
+- Optional live AWS provisioning & Karpenter (requires explicit approval and cost review).
+- Optional application optimizations identified in Phase 15 (see `docs/progress.md`).

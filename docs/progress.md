@@ -2,9 +2,57 @@
 
 ## Current position
 
-- **Current phase:** Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
-- **Last verified completed phases:** Phases 0–13 completed and committed (`fd4e50b`).
-- **Phase 14 status:** Implemented and validated locally (uncommitted for developer review). **Zero billable AWS resources created**, no `terraform apply`/`destroy`, no ECR pushes, and no real emails sent.
+- **Current phase:** Phase 15 — Load Testing and Performance Optimization (local Kind + Locust).
+- **Last verified completed phases:** Phases 0–14 completed and committed (`da60e89`).
+- **Phase 15 status:** Implemented and verified locally on `kind-eventflow` (uncommitted for developer review). **Zero AWS resources used**, no Karpenter installed, no new observability platforms added, no real emails sent, and zero persistent data deleted.
+
+## Phase 15 implementation
+
+- **Locust suite (`load-tests/`):**
+  - `requirements.txt` (pinned `locust==2.48.0`, `requests==2.34.2`, `gevent==26.9.0`, `geventhttpclient==2.7.1`, isolated in gitignored `load-tests/.venv/`).
+  - `locustfile.py` and `scenarios/{health_load,api_load,notification_load}.py`: health probes (`/api/health/`, optional `/healthz`), authenticated read API (`summary`, `list`, `status=delivered` filter, `detail`), synthetic notification creation (`@example.test`), status polling, controlled idempotency replay (`200`) and conflict (`409`), configurable `jwt`/`apikey` auth modes, and rate-limit (`429`) handling.
+  - `scripts/{setup.sh,provision_test_data.py,run_load_test.sh,collect_metrics.sh,test_failure_recovery.sh}`: isolated synthetic tenant provisioning (`chmod 0600` in gitignored `load-tests/results/`), headless CSV/HTML execution (`smoke`, `moderate`, guarded `stress`), metrics snapshots, and non-destructive recovery testing.
+  - `report-template.md` and `README.md` (concepts, commands, env vars, safety notes).
+- **Git hygiene:** Updated `.gitignore` to ignore `load-tests/results/*` (keeping `.gitkeep`) and `load-tests/.venv/`.
+
+## Phase 15 verification results (2026-12-28)
+
+- **Environment:** `git` commit `da60e89` (live Kind still runs Argo CD-managed `f144c6346e50`), `12` CPU cores, `15Gi` RAM (`~4.6Gi` available baseline), `210G` free disk, `kind-eventflow` (`v1.37.0`), `EMAIL_PROVIDER=console`, `NOTIFICATION_RATE_LIMIT=60/60s` per tenant.
+- **Locust benchmarks (`0.00%` unexpected errors across all runs):**
+  - **Smoke (`10` users, `30s`, JWT, all scenarios):** `310` reqs, `10.40 RPS`, `0.00%` fail, avg `93ms`, p50 `29ms`, p95 `730ms`, p99 `1100ms` (`POST /api/auth/token/` setup avg `1090ms`, causing head-of-line blocking on `2` sync Gunicorn workers during ramp-up). All `23/23` created notifications delivered (`526 → 549`, `LAG=0`).
+  - **API reads — JWT (`10` users, `30s`, `api` tag):** `371` reqs, `12.45 RPS`, `0.00%` fail, avg `45ms`, p50 `30ms`, p95 `71ms`, p99 `610ms` (`summary` p50 `28ms`/p95 `40ms`, `list` p50 `32ms`/p95 `66ms`).
+  - **API reads — API key / PBKDF2 (`10` users, `30s`, `api` tag):** `124` reqs, `4.20 RPS`, `0.00%` fail, avg `1467ms`, p50 `1300ms`, p95 `3100ms`, p99 `3600ms` (**3.0× lower throughput, 43× higher median latency** vs JWT).
+  - **Moderate (`30` users, `60s`, JWT, all scenarios, `4` tenants):** `1458` reqs, `24.38 RPS`, `0.00%` fail, avg `325ms`, p50 `180ms`, p95 `1100ms`, p99 `2200ms`. All `91/91` newly created notifications delivered (`549 → 640`, `LAG=0`).
+- **Resource & cache snapshot after moderate load:** Node `1839m` (`15%` CPU), `5493Mi` (`35%` RAM); `backend` (`135m/122Mi`, `122m/122Mi`, `133m/123Mi`), `postgres-0` **`454m/48Mi`** (near `500m` limit!), `kafka-0` `450m/617Mi`, `notification-worker` `66m/74Mi`, `outbox-relay` `12m/63Mi`, `redis` `13m/9Mi`; Redis `keyspace_hits=714`, `keyspace_misses=112` (`~86.4%` hit ratio).
+- **Autoscaling verification (zero conflicting controllers; no VPA CRD):**
+  - **`backend` HPA (`1–3`, `70%` CPU, `scaleDown: 60s`):** scaled **`1 → 3`** (`cpu: 130%/70%`) under 30-user load, then returned **`3 → 2 → 1`** (`2%` CPU) cleanly within ~2 minutes after load ended.
+  - **`notification-worker` KEDA (`1–3`, `lagThreshold: "10"`):** enqueued `180` synthetic console notifications (`scripts/test/generate-load.sh 180`). Lag spiked to `65` on `p0` (single-tenant key skew), KEDA metric hit **`30/10 (avg)`**, scaled **`1 → 3`** with 3 distinct consumers on `p0/p1/p2`, drained to `LAG=0` in `~18s` (`~10 msg/s`), **`820/820/820`** delivered with zero duplicates. Returned to `1` replica after cooldown/unpause.
+- **Failure recovery (`./load-tests/scripts/test_failure_recovery.sh all`) — 4/4 PASS:**
+  - `backend` pod restart: replaced & healthy in **`8s`**.
+  - `notification-worker` restart: replaced & rejoined Kafka consumer group (`3` active consumers, `LAG=0`) in **`12s`**.
+  - Temporary worker unavailability (KEDA paused at `0`, `15` queued console notifications): lag confirmed `15` (`no active members`), resumed KEDA, drained cleanly (`835` total / `835` distinct notifications / `835` distinct events).
+  - Duplicate event replay (`bfb63109-f138-489a-a934-c413715ee7ad`): `NotificationDelivery` count remained **`1`**.
+- **PostgreSQL query & index review (`EXPLAIN ANALYZE`):**
+  - `outbox_pending_poll_idx` partial index actively used (`0.037 ms`).
+  - `notifications_notification` list (`tenant_id + status + created_at DESC`): `Bitmap Index Scan` + filter + top-N sort (`0.156 ms` at 526 rows) — composite index is not yet needed locally, documented for large-tenant scale.
+  - Summary query (`0.117 ms` on miss; Redis cached `30s`).
+- **Identified real bottlenecks (documented, not speculatively changed):**
+  1. `ApiKeyAuthentication` PBKDF2 `check_password()` on every `X-API-Key` request (measured: `43×` slower median than JWT).
+  2. `DATABASE_CONN_MAX_AGE=0` default (`postgres-0` hit `454m/500m` CPU during 30-user load from per-request connection churn).
+  3. `relay_outbox_batch` creates/closes a new `KafkaProducer` per batch and `publish_notification_event` calls `send().get()` + `flush()` per message with redundant serialize/deserialize.
+  4. `Gunicorn --workers 2` sync workers cause head-of-line blocking during CPU-heavy login bursts (`POST /api/auth/token/` `1090ms`).
+  5. `KafkaConsumer` `max_poll_records=10` with per-message synchronous `consumer.commit()`.
+  6. Single-tenant `partition_key` skews burst load onto 1 of 3 partitions (expected for per-tenant ordering).
+  7. `compose.yaml` has no container resource limits (unlike Helm values).
+- **Existing tests & validations:**
+  - Backend (ephemeral Postgres + Redis containers, mounted `backend/`): `Found 94 test(s)`, `Ran 91 tests in 3.606s`, `OK (skipped=3)` (Kafka integration tests skipped inside container; live Kafka verified on Kind).
+  - Frontend: `npm test` (**12/12 passed**, `1.97s`), `npm run build` (**240ms**).
+  - Helm lint (`values-local.yaml` + `gitops/environments/local/values.yaml`), Helm template, Kustomize (`base` + `monitoring`), `bash -n`, `shellcheck -e SC1091` → **PASS**.
+  - Argo CD `eventflow`: **`Synced` + `Healthy`**.
+- **Not executed / limitations:**
+  - Stress test (`100` users) was implemented and documented behind `ALLOW_STRESS_TEST=true`, not run against the single-node cluster where 30 users already drove `postgres-0` to `454m/500m` CPU and `backend` to max `3` replicas.
+  - EventFlow pods in Kind still run `f144c6346e50` (pre-Phase 12 `/metrics` endpoints), so Prometheus scrapes `kafka-exporter` and Kubernetes metrics; app-level `/metrics` await updating `gitops/environments/local/values.yaml` after pushing.
+  - Retry behavior was verified via existing backend unit tests (no synthetic SES error injection run on the live cluster).
 
 ## Phase 14 implementation
 

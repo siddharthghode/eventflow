@@ -69,3 +69,8 @@ terraform.rc
 *.swo
 .DS_Store
 Thumbs.db
+
+# Generated load-test artifacts and isolated credentials
+load-tests/results/*
+!load-tests/results/.gitkeep
+load-tests/.venv/
