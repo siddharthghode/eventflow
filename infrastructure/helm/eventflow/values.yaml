@@ -63,6 +63,7 @@ config:
   EVENTFLOW_ENV: "local"
 
 postgres:
+  enabled: true
   image:
     repository: postgres
     tag: "16-alpine"
@@ -90,6 +91,7 @@ postgres:
       timeoutSeconds: 5
 
 redis:
+  enabled: true
   image:
     repository: redis
     tag: "7-alpine"
@@ -121,6 +123,7 @@ redis:
       timeoutSeconds: 3
 
 kafka:
+  enabled: true
   image:
     repository: apache/kafka
     tag: "4.4.0"
@@ -324,3 +327,36 @@ autoscaling:
     pollingInterval: 15
     cooldownPeriod: 60
     offsetResetPolicy: latest
+
+# AWS / external managed service overrides (disabled locally; enabled in gitops/environments/aws-dev/).
+externalKafka:
+  bootstrapServers: ""
+
+serviceAccounts:
+  backend:
+    create: false
+    name: eventflow-backend
+    annotations: {}
+  outboxRelay:
+    create: false
+    name: eventflow-outbox-relay
+    annotations: {}
+  notificationWorker:
+    create: false
+    name: eventflow-notification-worker
+    annotations: {}
+
+security:
+  readOnlyRootFilesystem: false
+
+podDisruptionBudget:
+  enabled: false
+  backend:
+    minAvailable: 1
+  notificationWorker:
+    minAvailable: 1
+  frontend:
+    minAvailable: 1
+
+networkPolicy:
+  enabled: false

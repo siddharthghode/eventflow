@@ -40,11 +40,16 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      {{- if .Values.serviceAccounts.notificationWorker.create }}
+      serviceAccountName: {{ .Values.serviceAccounts.notificationWorker.name }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ .Values.notificationWorker.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: wait-for-dependencies
           image: {{ include "eventflow.image" .Values.notificationWorker.image | quote }}
@@ -87,8 +92,12 @@ spec:
                   except Exception as exc:
                       print(f"Waiting for dependencies: {exc}")
                       time.sleep(2)
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
             capabilities:
               drop: ["ALL"]
       containers:
@@ -116,7 +125,14 @@ spec:
             timeoutSeconds: {{ .Values.notificationWorker.probes.liveness.timeoutSeconds }}
           resources:
             {{- toYaml .Values.notificationWorker.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: tmp
+          emptyDir: {}

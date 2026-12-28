@@ -14,6 +14,24 @@ class KafkaPublishError(RuntimeError):
     """Raised when Kafka does not acknowledge an event publish."""
 
 
+def _kafka_security_kwargs():
+    """Return optional TLS/SASL keyword args (defaults to PLAINTEXT for local dev/Kind)."""
+    protocol = getattr(settings, "KAFKA_SECURITY_PROTOCOL", "PLAINTEXT")
+    if protocol == "PLAINTEXT":
+        return {}
+    kwargs = {"security_protocol": protocol}
+    mechanism = getattr(settings, "KAFKA_SASL_MECHANISM", "")
+    if mechanism:
+        kwargs["sasl_mechanism"] = mechanism
+    if mechanism == "OAUTHBEARER":
+        raise RuntimeError(
+            "KAFKA_SASL_MECHANISM=OAUTHBEARER (Amazon MSK IAM auth) requires installing "
+            "aws-msk-iam-sasl-signer-python and attaching a token provider. "
+            "See docs/aws-deployment.md."
+        )
+    return kwargs
+
+
 def create_producer():
     return KafkaProducer(
         bootstrap_servers=settings.KAFKA_BOOTSTRAP_SERVERS,
@@ -25,6 +43,7 @@ def create_producer():
         request_timeout_ms=settings.KAFKA_REQUEST_TIMEOUT_MS,
         max_block_ms=settings.KAFKA_REQUEST_TIMEOUT_MS,
         bootstrap_timeout_ms=settings.KAFKA_BOOTSTRAP_TIMEOUT_MS,
+        **_kafka_security_kwargs(),
     )
 
 
@@ -88,6 +107,7 @@ def create_consumer(*, topic=None, group_id=None):
         request_timeout_ms=settings.KAFKA_REQUEST_TIMEOUT_MS,
         bootstrap_timeout_ms=settings.KAFKA_BOOTSTRAP_TIMEOUT_MS,
         max_poll_records=10,
+        **_kafka_security_kwargs(),
     )
 
 

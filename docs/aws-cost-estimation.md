@@ -56,3 +56,16 @@ Even with **zero application traffic**, the following resources continuously acc
 | **CloudWatch Logs** | Short retention (`7–14` days) or disable verbose `audit`/`scheduler` logs during short tests | `30–90+` days retention + S3 archive |
 
 > **Cost hygiene tip:** Always configure an **AWS Budgets** alert before creating any real EKS/RDS/MSK resources, and tear down short-lived cloud environments with `terraform destroy` immediately after verification.
+
+## 5. Pre-deployment approval checklist (Phase 14)
+
+Do **not** approve `terraform apply` or EKS deployment until every box is reviewed:
+
+- [ ] Verified current `ap-south-1` pricing in AWS Pricing Calculator for all always-on services above.
+- [ ] **AWS Budgets** monthly alert configured in your AWS account.
+- [ ] Confirmed which billable resources will be created:
+  - Always-on: **EKS control plane**, **EC2 worker nodes (`2 × t3.medium`)**, **EBS `gp3` (`30 GB`/node + `10 GB` Prometheus PVC)**, **RDS `db.t4g.micro` (`20 GB`)**, **ElastiCache `cache.t4g.micro`**, **Secrets Manager (`3` secrets)**, **ALB** (once Ingress is applied).
+  - Optional (disabled by default in `dev`): **NAT Gateway** (`enable_nat_gateway = false`), **Amazon MSK** (`enable_msk = false`), **CMK KMS key** (`enable_kms_key = false`).
+  - Usage-based: **ECR image storage**, **S3**, **CloudWatch Logs**, **data transfer** (cross-AZ / egress).
+- [ ] Cleanup plan reviewed in [aws-deployment.md](aws-deployment.md#6-safe-cleanup-strategy-dependency-order) (Argo CD → Ingress/ALB → PVCs → EKS → RDS/ElastiCache/MSK → NAT/EIP → VPC).
+- [ ] Explicit user approval given before creating **any** billable AWS resource or pushing to ECR.

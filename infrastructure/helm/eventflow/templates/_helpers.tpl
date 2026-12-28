@@ -19,9 +19,14 @@ app: {{ .name }}
 
 {{/*
 Fully-qualified Kafka bootstrap address reachable across namespaces (e.g., from KEDA in namespace "keda").
+Uses externalKafka.bootstrapServers when the bundled Kafka StatefulSet is disabled (e.g., Amazon MSK).
 */}}
 {{- define "eventflow.kafkaBootstrap" -}}
+{{- if and (not .Values.kafka.enabled) .Values.externalKafka.bootstrapServers -}}
+{{- .Values.externalKafka.bootstrapServers -}}
+{{- else -}}
 {{- printf "kafka.%s.svc.cluster.local:%d" .Release.Namespace (int .Values.kafka.service.port) -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

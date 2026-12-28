@@ -1,0 +1,40 @@
+# AWS dev Argo CD Application (NOT applied automatically during Phase 14).
+# Completely independent from gitops/applications/eventflow.yaml (local Kind).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eventflow-aws-dev
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: eventflow
+    eventflow.io/environment: aws-dev
+  # Omit resources-finalizer.argocd.argoproj.io to prevent accidental cascade deletion.
+spec:
+  project: default
+  sources:
+    - repoURL: https://github.com/siddharthghode/eventflow.git
+      targetRevision: main
+      path: infrastructure/helm/eventflow
+      helm:
+        releaseName: eventflow
+        valueFiles:
+          - $values/gitops/environments/aws-dev/eventflow-values.yaml
+    - repoURL: https://github.com/siddharthghode/eventflow.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: eventflow
+  syncPolicy:
+    # Keep manual sync initially in AWS dev so the operator reviews the first rollout.
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

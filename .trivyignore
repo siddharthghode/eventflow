@@ -1,0 +1,4 @@
+# EventFlow Trivy exception file.
+# Add entries ONLY with an explicit justification, owner, and review/expiry date.
+# Example:
+#   CVE-YYYY-NNNNN  # Justification: not reachable in EventFlow; review by YYYY-MM-DD

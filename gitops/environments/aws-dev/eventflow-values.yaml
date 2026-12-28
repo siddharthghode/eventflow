@@ -1,0 +1,165 @@
+# EventFlow Helm values for AWS EKS dev environment (Phase 14).
+# Replace REPLACE_WITH_* placeholders from Terraform outputs and ECR publishing
+# ONLY after explicitly approving AWS provisioning.
+# NEVER commit real account IDs, secrets, passwords, domains, or cert ARNs here.
+
+config:
+  EVENTFLOW_DEPLOYED_COMMIT: "REPLACE_WITH_COMMIT_SHA"
+  EVENTFLOW_ENV: "aws-dev"
+  DJANGO_SETTINGS_MODULE: "config.settings.production"
+  DJANGO_DEBUG: "false"
+  DJANGO_ALLOWED_HOSTS: "REPLACE_WITH_APP_HOSTNAME,backend,backend.eventflow.svc.cluster.local"
+  EVENTFLOW_ENABLE_HTTPS: "true"
+  DJANGO_SECURE_SSL_REDIRECT: "true"
+  DJANGO_CSRF_TRUSTED_ORIGINS: "https://REPLACE_WITH_APP_HOSTNAME"
+
+  # Managed RDS PostgreSQL (TLS required; credentials synced via External Secrets Operator)
+  DATABASE_HOST: "REPLACE_WITH_RDS_ADDRESS"
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: "eventflow"
+  DATABASE_USER: "eventflow"
+  DATABASE_SSLMODE: "require"
+
+  # Managed ElastiCache Redis (use rediss:// for required transit encryption)
+  REDIS_URL: "rediss://REPLACE_WITH_REDIS_PRIMARY_ENDPOINT:6379/0"
+
+  # Managed Amazon MSK (requires aws-msk-iam-sasl-signer-python before switching from plaintext Kafka).
+  # See docs/aws-deployment.md before setting enable_msk=true.
+  KAFKA_SECURITY_PROTOCOL: "SASL_SSL"
+  KAFKA_SASL_MECHANISM: "OAUTHBEARER"
+  KAFKA_NOTIFICATION_TOPIC: "notification.events"
+  KAFKA_CONSUMER_GROUP: "eventflow-notification-workers"
+
+  # Amazon SES (IRSA role on notification-worker ONLY; keep console until sender identity is verified)
+  EMAIL_PROVIDER: "console"
+  AWS_REGION: "ap-south-1"
+  SES_FROM_EMAIL: "REPLACE_WITH_VERIFIED_SES_SENDER"
+
+  LOG_FORMAT: "json"
+  LOG_LEVEL: "INFO"
+  METRICS_ENABLED: "true"
+  OUTBOX_RELAY_METRICS_PORT: "9101"
+  NOTIFICATION_WORKER_METRICS_PORT: "9102"
+  OTEL_TRACES_EXPORTER: "none"
+
+# Secrets synced into eventflow-secrets by External Secrets Operator (never hardcoded).
+secrets:
+  existingSecret: eventflow-secrets
+
+# Disable bundled stateful workloads in AWS when using managed RDS, ElastiCache, and MSK.
+postgres:
+  enabled: false
+
+redis:
+  enabled: false
+
+kafka:
+  enabled: false
+  initJob:
+    enabled: false
+
+externalKafka:
+  bootstrapServers: "REPLACE_WITH_MSK_BOOTSTRAP_BROKERS_SASL_IAM"
+
+# Immutable commit-SHA images stored in private Amazon ECR repositories.
+backend:
+  image:
+    repository: REPLACE_WITH_ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/eventflow-backend
+    tag: "REPLACE_WITH_COMMIT_SHA"
+    pullPolicy: IfNotPresent
+
+outboxRelay:
+  image:
+    repository: REPLACE_WITH_ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/eventflow-backend
+    tag: "REPLACE_WITH_COMMIT_SHA"
+    pullPolicy: IfNotPresent
+
+notificationWorker:
+  image:
+    repository: REPLACE_WITH_ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/eventflow-backend
+    tag: "REPLACE_WITH_COMMIT_SHA"
+    pullPolicy: IfNotPresent
+
+frontend:
+  image:
+    repository: REPLACE_WITH_ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/eventflow-frontend
+    tag: "REPLACE_WITH_COMMIT_SHA"
+    pullPolicy: IfNotPresent
+  replicas: 2
+
+# Least-privilege IRSA service accounts (SES send restricted to notificationWorker ONLY).
+serviceAccounts:
+  backend:
+    create: true
+    name: eventflow-backend
+    annotations:
+      eks.amazonaws.com/role-arn: REPLACE_WITH_BACKEND_IRSA_ROLE_ARN
+  outboxRelay:
+    create: true
+    name: eventflow-outbox-relay
+    annotations:
+      eks.amazonaws.com/role-arn: REPLACE_WITH_OUTBOX_RELAY_IRSA_ROLE_ARN
+  notificationWorker:
+    create: true
+    name: eventflow-notification-worker
+    annotations:
+      eks.amazonaws.com/role-arn: REPLACE_WITH_NOTIFICATION_WORKER_IRSA_ROLE_ARN
+
+# Kubernetes security hardening enabled for AWS EKS.
+security:
+  readOnlyRootFilesystem: true
+
+podDisruptionBudget:
+  enabled: true
+  backend:
+    minAvailable: 1
+  notificationWorker:
+    minAvailable: 1
+  frontend:
+    minAvailable: 1
+
+networkPolicy:
+  enabled: true
+
+autoscaling:
+  backend:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  notificationWorker:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    lagThreshold: "10"
+    pollingInterval: 15
+    cooldownPeriod: 60
+
+# AWS Application Load Balancer Ingress (no ALB created until applied with AWS LBC).
+# Configure Route53 and ACM certificate ARN only once you own a domain.
+ingress:
+  enabled: true
+  className: alb
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/security-groups: REPLACE_WITH_ALB_SECURITY_GROUP_ID
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    alb.ingress.kubernetes.io/certificate-arn: REPLACE_WITH_ACM_CERT_ARN
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "30"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+  hosts:
+    - host: REPLACE_WITH_APP_HOSTNAME
+      paths:
+        - path: /api
+          pathType: Prefix
+          service: backend
+          port: 8000
+        - path: /
+          pathType: Prefix
+          service: frontend
+          port: 8080
+  tls: []

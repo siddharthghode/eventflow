@@ -40,11 +40,16 @@ spec:
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      {{- if .Values.serviceAccounts.backend.create }}
+      serviceAccountName: {{ .Values.serviceAccounts.backend.name }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ .Values.backend.terminationGracePeriodSeconds }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: wait-for-dependencies
           image: {{ include "eventflow.image" .Values.backend.image | quote }}
@@ -77,8 +82,12 @@ spec:
                   except Exception as exc:
                       print(f"Waiting for DB/schema/Redis: {exc}")
                       time.sleep(2)
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
             capabilities:
               drop: ["ALL"]
       containers:
@@ -101,6 +110,16 @@ spec:
                 name: eventflow-config
             - secretRef:
                 name: {{ .Values.secrets.existingSecret }}
+          startupProbe:
+            httpGet:
+              path: /api/health/
+              port: {{ .Values.backend.service.port }}
+              httpHeaders:
+                - name: Host
+                  value: backend
+            failureThreshold: 12
+            periodSeconds: 5
+            timeoutSeconds: 3
           readinessProbe:
             httpGet:
               path: /api/health/
@@ -123,7 +142,14 @@ spec:
             timeoutSeconds: {{ .Values.backend.probes.liveness.timeoutSeconds }}
           resources:
             {{- toYaml .Values.backend.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
             capabilities:
               drop: ["ALL"]
+      volumes:
+        - name: tmp
+          emptyDir: {}

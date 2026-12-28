@@ -195,12 +195,71 @@ jobs:
           PY
 
       - name: Build Docker images with immutable commit-SHA tags (no push)
+        id: images
         run: |
           SHORT_SHA="${GITHUB_SHA::12}"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
           docker build -t "eventflow-backend:${SHORT_SHA}" backend
           docker build -t "eventflow-frontend:${SHORT_SHA}" frontend
           docker image inspect "eventflow-backend:${SHORT_SHA}" "eventflow-frontend:${SHORT_SHA}" \
             --format '{{.RepoTags}} User={{.Config.User}}'
+
+      - name: Validate AWS Helm render and AWS GitOps YAML
+        run: |
+          helm template eventflow infrastructure/helm/eventflow \
+            --namespace eventflow \
+            -f gitops/environments/aws-dev/eventflow-values.yaml \
+            > /tmp/eventflow-aws-rendered.yaml
+          test -s /tmp/eventflow-aws-rendered.yaml
+          python3 - <<'PY'
+          import glob, yaml
+          for path in sorted(glob.glob("gitops/applications/aws/*.yaml")) + ["gitops/environments/aws-dev/external-secrets.yaml"]:
+              docs = [d for d in yaml.safe_load_all(open(path, encoding="utf-8")) if d]
+              assert docs, f"Empty YAML: {path}"
+              for d in docs:
+                  assert "resources-finalizer.argocd.argoproj.io" not in d.get("metadata", {}).get("finalizers", [])
+          print("AWS GitOps YAML OK")
+          PY
+
+      - name: Trivy scan — backend Docker image (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: "eventflow-backend:${{ steps.images.outputs.short_sha }}"
+          scan-type: image
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Trivy scan — frontend Docker image (HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: "eventflow-frontend:${{ steps.images.outputs.short_sha }}"
+          scan-type: image
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Trivy scan — repository IaC (Terraform, K8s, Helm), misconfigs, and secrets
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Trivy scan — rendered Helm manifests (local & AWS dev)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          scan-type: config
+          scan-ref: /tmp/eventflow-aws-rendered.yaml
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
 
   terraform-validation:
     name: Terraform fmt, validate, TFLint, and Checkov

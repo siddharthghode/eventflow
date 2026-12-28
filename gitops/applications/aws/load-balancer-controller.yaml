@@ -1,0 +1,40 @@
+# AWS Load Balancer Controller Argo CD Application (NOT applied during Phase 14).
+# Replace placeholder cluster name, VPC ID, and IRSA role ARN from Terraform outputs
+# only after explicitly approving AWS provisioning.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aws-load-balancer-controller
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: eventflow-aws-addons
+spec:
+  project: default
+  source:
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-load-balancer-controller
+    targetRevision: 1.12.0
+    helm:
+      releaseName: aws-load-balancer-controller
+      values: |
+        clusterName: eventflow-dev-eks
+        region: ap-south-1
+        vpcId: REPLACE_WITH_VPC_ID
+        serviceAccount:
+          create: true
+          name: aws-load-balancer-controller
+          annotations:
+            eks.amazonaws.com/role-arn: REPLACE_WITH_ALB_CONTROLLER_IRSA_ROLE_ARN
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 200m
+            memory: 192Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true

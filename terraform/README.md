@@ -112,3 +112,5 @@ terraform -chdir=terraform/environments/dev validate
 4. Push immutable commit-SHA images from CI/CD to ECR (`eventflow-backend:<sha>`, `eventflow-frontend:<sha>`).
 5. Populate empty Secrets Manager containers (`eventflow/dev/django`, `eventflow/dev/app`) out-of-band.
 6. Run `terraform plan` and review the full diff + cost estimate before ever running `terraform apply`.
+
+For the full Phase 14 EKS deployment workflow, IRSA integration, External Secrets Operator, ALB/Route53/ACM setup, and dependency-ordered cleanup guide, see [docs/aws-deployment.md](../docs/aws-deployment.md) and [docs/aws-security.md](../docs/aws-security.md).

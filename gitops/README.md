@@ -17,12 +17,22 @@ In Phase 10, Jenkins could push directly to Kind via `helm upgrade`. After Phase
 ```text
 gitops/
 ├── applications/
-│   └── eventflow.yaml          # Argo CD Application (multi-source Helm + GitOps values)
+│   ├── eventflow.yaml          # Local Kind Argo CD Application (multi-source Helm)
+│   ├── monitoring.yaml         # Local Kind observability Applications
+│   └── aws/                    # AWS EKS dev Applications (NOT applied during Phase 14)
+│       ├── eventflow.yaml
+│       ├── external-secrets.yaml
+│       └── load-balancer-controller.yaml
 ├── environments/
-│   └── local/
-│       └── values.yaml         # Pinned immutable SHA tags & local Kind overrides
+│   ├── local/                  # Local Kind values (unchanged)
+│   └── aws-dev/                # AWS EKS dev values (managed RDS/ElastiCache/MSK placeholders)
+│       ├── eventflow-values.yaml
+│       ├── monitoring-values.yaml
+│       └── external-secrets.yaml
 └── README.md
 ```
+
+Local Kind (`environments/local/`) and AWS EKS (`environments/aws-dev/`) are completely independent. See [docs/aws-deployment.md](../docs/aws-deployment.md) and [docs/aws-security.md](../docs/aws-security.md) for the AWS deployment workflow, External Secrets, ALB/ACM setup, and cleanup order.
 
 No Kubernetes manifests are duplicated here — Argo CD renders the existing Helm chart at [infrastructure/helm/eventflow/](../infrastructure/helm/eventflow/) using `values-local.yaml` plus `gitops/environments/local/values.yaml`.
 

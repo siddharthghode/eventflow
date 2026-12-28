@@ -1,0 +1,93 @@
+# Optional AWS ECR build, scan, and publish workflow (Phase 14).
+# Uses GitHub Actions OIDC (id-token: write) — ZERO static AWS access keys in GitHub.
+# Triggered ONLY manually (workflow_dispatch) after the user approves AWS provisioning
+# and configures AWS_OIDC_ROLE_ARN + ECR_REGISTRY as repository variables.
+
+name: EventFlow AWS ECR Publish (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_ecr_push:
+        description: "Type YES to confirm building, scanning, and pushing immutable SHA images to ECR"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: ecr-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  BACKEND_REPO: eventflow-backend
+  FRONTEND_REPO: eventflow-frontend
+
+jobs:
+  build-scan-push-ecr:
+    name: Build, Trivy scan, and push to Amazon ECR
+    runs-on: ubuntu-latest
+    if: github.event.inputs.confirm_ecr_push == 'YES'
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Compute immutable 12-char commit SHA tag
+        id: meta
+        run: echo "short_sha=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Build backend and frontend images
+        run: |
+          docker build -t "${BACKEND_REPO}:${{ steps.meta.outputs.short_sha }}" backend
+          docker build -t "${FRONTEND_REPO}:${{ steps.meta.outputs.short_sha }}" frontend
+
+      - name: Trivy scan — backend image (block push on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: "${{ env.BACKEND_REPO }}:${{ steps.meta.outputs.short_sha }}"
+          scan-type: image
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Trivy scan — frontend image (block push on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@0.30.0
+        with:
+          image-ref: "${{ env.FRONTEND_REPO }}:${{ steps.meta.outputs.short_sha }}"
+          scan-type: image
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Configure AWS credentials via GitHub OIDC (no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_OIDC_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push immutable commit-SHA images to ECR
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          docker tag "${BACKEND_REPO}:${TAG}" "${REGISTRY}/${BACKEND_REPO}:${TAG}"
+          docker tag "${FRONTEND_REPO}:${TAG}" "${REGISTRY}/${FRONTEND_REPO}:${TAG}"
+          docker push "${REGISTRY}/${BACKEND_REPO}:${TAG}"
+          docker push "${REGISTRY}/${FRONTEND_REPO}:${TAG}"
+
+      - name: Print GitOps image promotion reminder
+        run: |
+          echo "Images pushed with immutable tag: ${{ steps.meta.outputs.short_sha }}"
+          echo "Promote via GitOps: update image.tag and EVENTFLOW_DEPLOYED_COMMIT in"
+          echo "  gitops/environments/aws-dev/eventflow-values.yaml"
+          echo "then commit, open a PR, and let Argo CD reconcile EKS."

@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only), ready for developer review. Phases 0 through 12 were completed and committed (`67ca66d`). See [docs/commands.md](docs/commands.md) for the single permanent command reference, [terraform/README.md](terraform/README.md) for Terraform usage, and [docs/aws-cost-estimation.md](docs/aws-cost-estimation.md) for AWS cost categories.
+**Current phase:** Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only), ready for developer review. Phases 0 through 13 were completed and committed (`fd4e50b`). See [docs/commands.md](docs/commands.md), [docs/aws-deployment.md](docs/aws-deployment.md), [docs/aws-security.md](docs/aws-security.md), and [docs/aws-cost-estimation.md](docs/aws-cost-estimation.md).
 
 ## Implemented in Phase 1
 
@@ -279,8 +279,8 @@ All commands (including Kustomize, Compose, cluster stop/start, logs, load gener
 11. **Phase 10 — CI/CD (GitHub Actions and Jenkins):** completed and committed (`a0d1f9f`, GitHub Actions CI green).
 12. **Phase 11 — GitOps (Argo CD):** completed and committed (`7e9c2d7`).
 13. **Phase 12 — Observability (Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry):** completed and committed (`67ca66d`).
-14. **Phase 13 — Terraform & AWS Infrastructure:** configuration & offline validation only under [terraform/](terraform/) and [docs/aws-cost-estimation.md](docs/aws-cost-estimation.md); zero AWS resources created; awaiting developer review.
-15. **Phase 14 — AWS Deployment & Security** (after review and cost approval).
+14. **Phase 13 — Terraform & AWS Infrastructure:** completed and committed (`fd4e50b`, offline validation only).
+15. **Phase 14 — AWS Deployment & Cloud Security:** local GitOps/Helm/CI/Docker/security configuration & validation complete (zero billable AWS resources created); see [docs/aws-deployment.md](docs/aws-deployment.md) and [docs/aws-security.md](docs/aws-security.md); awaiting developer review.
 16. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 14 until Phase 13 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 15 or provision AWS resources until Phase 14 and cost estimates are approved.

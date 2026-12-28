@@ -546,9 +546,37 @@ terraform -chdir=terraform/environments/dev validate
 
 ---
 
-## 19. Future phases (not implemented yet)
+## 19. AWS deployment & security commands (Phase 14 — offline validation only)
 
-Sections to populate as phases are completed:
+See [docs/aws-deployment.md](aws-deployment.md), [docs/aws-security.md](aws-security.md), and [docs/aws-cost-estimation.md](aws-cost-estimation.md).
 
-- **Phase 14 — AWS Deployment & Security:** ECR pushes, EKS deployment, External Secrets Operator, Trivy/Checkov scans.
-- **Phase 15 — Load testing:** Locust and Karpenter commands.
+> **Important:** Do **not** run `terraform apply`, push to ECR, or deploy AWS resources without explicit approval and cost review.
+
+```bash
+# Render & lint Helm chart using AWS EKS dev values (disables bundled Postgres/Redis/Kafka)
+helm lint infrastructure/helm/eventflow -f gitops/environments/aws-dev/eventflow-values.yaml
+helm template eventflow infrastructure/helm/eventflow \
+  --namespace eventflow \
+  -f gitops/environments/aws-dev/eventflow-values.yaml >/dev/null
+
+# Optional local Trivy scan (when trivy is installed)
+trivy fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed .
+
+# Run Django production deployment security checks locally (no real AWS connection)
+DJANGO_SETTINGS_MODULE=config.settings.production \
+DJANGO_SECRET_KEY=replace-with-local-check-key \
+DJANGO_ALLOWED_HOSTS=api.example.test \
+REDIS_URL=rediss://redis.example.test:6379/0 \
+DATABASE_HOST=db.example.test \
+DATABASE_PASSWORD=replace-with-local-check-password \
+  backend/.venv/bin/python backend/manage.py check --deploy
+
+# Production readiness smoke test (safe default: mocks/skips real email sends)
+./scripts/aws/smoke-test.sh
+```
+
+---
+
+## 20. Future phases (not implemented yet)
+
+- **Phase 15 — Advanced Scaling & Load Testing:** Karpenter, Locust load tests, performance/cost optimization.

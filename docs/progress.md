@@ -2,9 +2,28 @@
 
 ## Current position
 
-- **Current phase:** Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
-- **Last verified completed phases:** Phases 0–12 completed and committed (`67ca66d`).
-- **Phase 13 status:** Implemented and validated offline (uncommitted for developer review). **Zero AWS resources created**, no `terraform apply`/`destroy` executed, and no AWS credentials used.
+- **Current phase:** Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
+- **Last verified completed phases:** Phases 0–13 completed and committed (`fd4e50b`).
+- **Phase 14 status:** Implemented and validated locally (uncommitted for developer review). **Zero billable AWS resources created**, no `terraform apply`/`destroy`, no ECR pushes, and no real emails sent.
+
+## Phase 14 implementation
+
+- **AWS GitOps (`gitops/applications/aws/`, `gitops/environments/aws-dev/`):** Independent Argo CD Applications (`eventflow-aws-dev`, `external-secrets` `0.16.2`, `aws-load-balancer-controller` `1.12.0`), `aws-dev` values (`eventflow-values.yaml`, `monitoring-values.yaml`, `external-secrets.yaml` with `ClusterSecretStore` restricted to `eventflow` namespace and `REPLACE_WITH_*` placeholders — zero real account IDs, domains, cert ARNs, or secrets).
+- **Dockerfiles & production settings:** Added non-root `HEALTHCHECK` instructions to `backend/Dockerfile` and `frontend/Dockerfile`; added `backend/config/settings/production.py` (`DEBUG=False`, strict `ALLOWED_HOSTS`, `DATABASE_SSLMODE=require`, TLS/HSTS/cookie/proxy hardening); added optional `KAFKA_SECURITY_PROTOCOL` / `KAFKA_SASL_MECHANISM` in `backend/messaging/kafka_client.py` (with explicit error guard for `OAUTHBEARER` requiring `aws-msk-iam-sasl-signer-python`).
+- **Helm hardening (`infrastructure/helm/eventflow/`):** Added `postgres.enabled` / `redis.enabled` / `kafka.enabled` toggles (default `true` locally, `false` in `aws-dev`), `externalKafka.bootstrapServers`, `serviceaccounts.yaml` (IRSA annotations, `automountServiceAccountToken: false`), `pdb.yaml`, `networkpolicy.yaml` (`default-deny-ingress`), `seccompProfile: RuntimeDefault`, `readOnlyRootFilesystem` with `/tmp`/Nginx `emptyDir` mounts, and `startupProbe` on `backend`.
+- **CI/CD & security scanning:** Extended `.github/workflows/ci.yml` with Trivy scans (`backend` image, `frontend` image, repo IaC/misconfig/secrets, rendered AWS Helm manifest; fails on fixable `HIGH,CRITICAL` using `.trivyignore`); added manual `workflow_dispatch` OIDC ECR publishing workflow `.github/workflows/aws-ecr-publish.yml` (zero static AWS keys).
+- **Smoke test & docs:** Added `scripts/aws/smoke-test.sh` (mocks/skips real email sends), `docs/aws-deployment.md` (workflow, Route53/ACM, ESO wait behavior, dependency-ordered cleanup), `docs/aws-security.md` (IRSA matrix, hardening/exceptions, Trivy policy), and pre-deployment approval checklist in `docs/aws-cost-estimation.md`.
+
+## Phase 14 verification results (2026-12-28)
+
+- **Terraform (`v1.17.3`):** `./terraform/scripts/validate.sh` → **PASS** (`bootstrap` & `environments/dev` valid).
+- **Shell & YAML:** `bash -n`, `shellcheck -e SC1091` (including `scripts/aws/smoke-test.sh` & `terraform/scripts/validate.sh`), all workflow & AWS GitOps YAML → **PASS**.
+- **Helm & Kustomize:** `helm lint` + `helm template` for **both** local Kind (`StatefulSet`s present) and `aws-dev` (`StatefulSet`s omitted; `ServiceAccount`, `PodDisruptionBudget`, `NetworkPolicy`, `Ingress`, `readOnlyRootFilesystem: true` present); `kubectl kustomize` (`base` + `monitoring`) → **PASS**.
+- **Docker images:** `eventflow-backend:phase14-local` (`user=eventflow`, Python `HEALTHCHECK`) and `eventflow-frontend:phase14-local` (`user=nginx`, `wget` `HEALTHCHECK`) → **PASS**.
+- **Backend:** `manage.py check`, `makemigrations --check --dry-run`, **94/94 tests passed (`5.270s`)** with real Postgres/Redis/Kafka; `config.settings.production` `manage.py check --deploy` → **0 errors** (only intentional `security.W021`: `SECURE_HSTS_PRELOAD=False`).
+- **Frontend:** `npm test` (**12/12 passed**) and `npm run build` (**285ms**); verified `api.js` embeds zero private credentials.
+- **Local Kind unaffected:** Argo CD `eventflow` **`Synced` + `Healthy`**, `./scripts/ci/smoke-test.sh` → **PASS** (`ff7fb4af-00b9-405b-bdcc-9cb0cb053412` delivered).
+- **Not executed locally (limitations):** `trivy`, `checkov`, and `tflint` are not installed locally (configured in GitHub Actions); live AWS/EKS/ALB/RDS/ElastiCache/MSK/SES/ECR integrations are unverified until explicitly approved.
 
 ## Phase 13 implementation
 

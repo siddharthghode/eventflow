@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
-- Last verified completed phases: Phases 0–12 completed and committed (`67ca66d`).
+- Current phase: Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
+- Last verified completed phases: Phases 0–13 completed and committed (`fd4e50b`).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -321,7 +321,7 @@ eventflow/
 - Implement IAM and IRSA.
 - Implement Secrets Manager, KMS and External Secrets.
 - Implement image and infrastructure security scanning.
-- Verify secure service-to-service communication.
+- **Verified in this repository (2026-12-28):** Local configuration & validation only (**zero billable AWS resources created**, no ECR pushes, no real emails sent). Added `gitops/applications/aws/` (`eventflow`, `external-secrets`, `load-balancer-controller`), `gitops/environments/aws-dev/` (`eventflow-values`, `monitoring-values`, `external-secrets` with `ClusterSecretStore` scoped to `eventflow`), Docker `HEALTHCHECK`s, `backend/config/settings/production.py`, optional `KAFKA_SECURITY_PROTOCOL`/`KAFKA_SASL_MECHANISM` (guarding `OAUTHBEARER` until `aws-msk-iam-sasl-signer-python` is added), Helm managed-service toggles + IRSA `ServiceAccount`s + `PDB` + `NetworkPolicy` + `seccompProfile: RuntimeDefault` + `readOnlyRootFilesystem` + `startupProbe`, Trivy CI scanning + `.trivyignore`, manual OIDC ECR workflow (`.github/workflows/aws-ecr-publish.yml`), `scripts/aws/smoke-test.sh`, `docs/aws-deployment.md`, `docs/aws-security.md`, and approval checklist in `docs/aws-cost-estimation.md`. Verified: Terraform valid, `bash -n`/`shellcheck`, Helm lint+template (local & `aws-dev`), Kustomize, YAML, **94/94 backend (`5.270s`)**, `check --deploy` (only intentional `security.W021`), **12/12 frontend + build (`285ms`)**, hardened Docker builds, and local Kind smoke test **PASS**. `trivy`/`checkov`/`tflint` not installed locally (wired into CI). Ready for developer review.
 
 ### Phase 15 — Advanced Scaling and Load Testing
 
@@ -415,14 +415,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
+Current phase: Phase 14 — AWS Deployment and Cloud Security (local configuration & validation only).
 
-Last verified completed phases: Phases 0–12 completed and committed (`67ca66d`).
+Last verified completed phases: Phases 0–13 completed and committed (`fd4e50b`).
 
-Phase 13 status: Complete offline Terraform configuration under `terraform/` (`bootstrap/`, `environments/dev/`, 10 modules, `scripts/validate.sh`, `README.md`), `docs/aws-cost-estimation.md`, and GitHub Actions `terraform-validation` job implemented and validated locally (2026-12-28). **Zero AWS resources created**, no `terraform apply`/`destroy` run, and no AWS credentials used.
+Phase 14 status: Local AWS EKS deployment configuration, security hardening, Trivy CI scanning, manual OIDC ECR publishing workflow, External Secrets Operator, AWS Load Balancer Controller, Helm managed-service toggles, `scripts/aws/smoke-test.sh`, and documentation (`docs/aws-deployment.md`, `docs/aws-security.md`, approval checklist in `docs/aws-cost-estimation.md`) are implemented and verified locally (2026-12-28). **Zero billable AWS resources created**, no `terraform apply`/`destroy`, no ECR push, and no real emails sent.
 
-Verified (2026-12-28): `Terraform v1.17.3` `fmt -check -recursive terraform/`, `bootstrap` and `environments/dev` `init -backend=false` + `validate` (**`Success! The configuration is valid.`**), `bash -n` + `shellcheck terraform/scripts/validate.sh`, `.github/workflows/ci.yml` YAML check, secret/account-ID scan clean, `helm lint` (**0 failed**), and frontend **12/12** + Vite build (**196ms**). `tflint` and `checkov` are not installed locally (wired into GitHub Actions `terraform-validation`). No AWS deployment performed; Phase 14 must add `aws-msk-iam-sasl-signer-python` before using MSK IAM auth.
+Verified (2026-12-28): `./terraform/scripts/validate.sh` (**PASS**), `bash -n` + `shellcheck -e SC1091` (all scripts including `scripts/aws/smoke-test.sh`), `helm lint` + `helm template` (both local Kind and `aws-dev`), `kubectl kustomize`, workflow & AWS GitOps YAML, hardened Docker builds (`HEALTHCHECK` + non-root), **94/94 backend tests (`5.270s`)**, `config.settings.production` `manage.py check --deploy` (**0 errors**, intentional `security.W021` `SECURE_HSTS_PRELOAD=False`), **12/12 frontend tests** + Vite build (`285ms`), and local Kind Argo CD `Synced` + `Healthy` + `./scripts/ci/smoke-test.sh` (**PASS**). `trivy`, `checkov`, and `tflint` are not installed locally (configured in GitHub Actions). Live AWS/EKS/RDS/ElastiCache/MSK/SES/ECR integrations remain unverified until explicitly approved; Phase 14/prod MSK IAM requires `aws-msk-iam-sasl-signer-python`.
 
-Do not begin Phase 14 or run `terraform apply` until the developer reviews and approves Phase 13 and the AWS cost estimate.
+Do not run `terraform apply`, push to ECR, or start Phase 15 until the developer reviews and approves Phase 14 and the AWS cost estimate.
 
-Next task: developer review of Phase 13 (commit/push to trigger CI `tflint`/`checkov`, and review `docs/aws-cost-estimation.md` before authorizing Phase 14).
+Next task: developer review of Phase 14 (commit/push to run CI Trivy/Checkov/TFLint scans, then review cost approval checklist before any AWS provisioning).
