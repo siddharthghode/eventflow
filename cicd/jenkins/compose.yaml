@@ -1,0 +1,34 @@
+# Isolated local Jenkins controller for EventFlow Phase 10 CI/CD.
+# Separate from the root EventFlow compose.yaml stack.
+#
+# SECURITY WARNING:
+# Mounting /var/run/docker.sock grants this container root-equivalent control over
+# the host Docker daemon. Use this ONLY on a trusted local development machine,
+# bind Jenkins strictly to 127.0.0.1, and never expose it to the internet.
+
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eventflow-jenkins
+    restart: unless-stopped
+    ports:
+      # Localhost-only binding (8081 avoids clashing with EventFlow frontend on 8080).
+      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:50000:50000"
+    environment:
+      - JAVA_OPTS=-Djenkins.install.runSetupWizard=true
+      - KUBECONFIG=/var/jenkins_kube/config
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      # Grants Docker build & Kind node access (see security warning above).
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Read-only kubeconfig; override JENKINS_KUBECONFIG in shell if stored elsewhere.
+      - ${JENKINS_KUBECONFIG:-~/.kube/config}:/var/jenkins_kube/config:ro
+    # Join Kind's Docker network only when needed via explicit host/network config.
+    group_add:
+      - "${DOCKER_GID:-0}"
+
+volumes:
+  jenkins_home:

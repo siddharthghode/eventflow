@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 9 — Helm chart and autoscaling (HPA + KEDA).
-- Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8).
+- Current phase: Phase 10 — CI/CD (GitHub Actions and Jenkins).
+- Last verified completed phases: Phases 0–9 completed and committed (`f144c63` for Phase 9).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -288,6 +288,7 @@ eventflow/
 - Run tests, linting and security checks.
 - Build and publish container images.
 - Automate deployments and rollback verification.
+- **Verified in this repository (2026-12-28):** `.github/workflows/ci.yml` (`backend-ci`, `frontend-ci`, `infra-validation`), root `Jenkinsfile` (11 stages including explicit approval gate with no bypass, immutable 12-char Git SHA tags, Kind loading, Helm upgrade, rollout checks, smoke tests, and `post` cleanup), isolated `cicd/jenkins/` (`Dockerfile` with pinned `kubectl v1.37.4`, `helm v4.3.0`, `kind v0.33.0`, `plugins.txt`, `compose.yaml`), `scripts/ci/smoke-test.sh`, `config.EVENTFLOW_DEPLOYED_COMMIT` in Helm values, `EVENTFLOW_KUBE_CONTEXT` override in `scripts/lib/common.sh`, and `docs/cicd.md`. Local validation passed (YAML, Jenkins Compose config, tool URLs, `bash -n`, `shellcheck`, immutable SHA build/verify/load, Helm rev 4 deploy, and `scripts/ci/smoke-test.sh`). GitHub-hosted Actions run and live Jenkins controller UI run remain pending manual execution. Ready for developer review.
 
 ### Phase 11 — GitOps
 
@@ -413,14 +414,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 9 — Helm chart and autoscaling (HPA + KEDA).
+Current phase: Phase 10 — CI/CD (GitHub Actions and Jenkins).
 
-Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8); Phase 9 base committed (`5d120ec`) with chart polish, live HPA+KEDA verification, and `docs/helm-autoscaling.md` ready for developer review.
+Last verified completed phases: Phases 0–9 completed and committed (`f144c63` for Phase 9).
 
-Phase 9 status: Helm chart `infrastructure/helm/eventflow/`, guide `docs/helm-autoscaling.md`, permanent command reference `docs/commands.md`, and modular automation scripts (`scripts/lib/`, `cluster/`, `docker/`, `kubernetes/`, `helm/`, `test/`) are implemented and verified live on `kind-eventflow` (`kindest/node:v1.37.0`, `helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`). Kustomize manifests under `infrastructure/kubernetes/base/` are preserved as fallback; Helm is now the recommended deployment method.
+Phase 10 status: GitHub Actions workflow `.github/workflows/ci.yml`, declarative `Jenkinsfile`, isolated local Jenkins Compose setup (`cicd/jenkins/`), reusable `scripts/ci/smoke-test.sh`, immutable commit-SHA Helm deployment (`EVENTFLOW_DEPLOYED_COMMIT`), and `docs/cicd.md` are implemented and locally verified (2026-12-28). Live GitHub-hosted Actions execution and live Jenkins controller UI execution require pushing to GitHub and starting `cicd/jenkins/compose.yaml` respectively.
 
-Verified (2026-12-28): `helm lint`, `helm template`, `bash -n`, frontend tests (`12/12`), full backend test suite in Docker Compose (**86/86 passed**, including real Postgres, Redis, and Kafka integration), Django `check` and `makemigrations --check --dry-run`, `backend/.venv` and `backend/venv` synced with `backend/requirements.txt`, smoke test (pre-upgrade and post-rollback), `helm upgrade` (rev 2) and `helm rollback` (rev 3) preserving all `521` DB rows, **live backend CPU HPA scaling (`1 → 2 → 3 → 2 → 1`, `cpu: 1%/70% → 490%/70% → 2%/70%`)**, and **live KEDA Kafka lag scaling (`1 → 3` at `30/10` avg lag, 3 distinct consumers on partitions `0/1/2`, `521/521` delivered, zero duplicates)**. Backend unit tests on host Postgres remain blocked by role `CREATEDB` permission. See `docs/helm-autoscaling.md`, `docs/progress.md`, and `docs/commands.md`.
+Verified (2026-12-28): YAML syntax checks, `docker compose -f cicd/jenkins/compose.yaml config --quiet`, pinned `kubectl v1.37.4`/`helm v4.3.0`/`kind v0.33.0` download URLs (HTTP `206`), `bash -n` and `shellcheck -e SC1091,SC2034` on all scripts, immutable SHA Docker builds (`eventflow-backend:f144c6346e50`, `eventflow-frontend:f144c6346e50`, non-root users verified), `helm lint`/`helm template` with SHA overrides, `kind load docker-image`, Helm upgrade to rev 4 (`EVENTFLOW_DEPLOYED_COMMIT=f144c6346e50`), and `./scripts/ci/smoke-test.sh` (**PASS**). No Argo CD, Terraform, EKS, AWS, or public registry pushes were introduced.
 
-Do not begin Phase 10 until the developer reviews and approves Phase 9. No Argo CD, Jenkins, Terraform, or AWS resources were introduced.
+Do not begin Phase 11 until the developer reviews and approves Phase 10.
 
-Next task: developer review of the Phase 9 implementation and verification.
+Next task: developer review of Phase 10 (plus optional manual GitHub Actions and Jenkins UI execution).

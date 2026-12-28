@@ -399,11 +399,66 @@ docker compose down -v
 
 ---
 
-## 15. Future phases (not implemented yet)
+## 15. CI/CD commands (Phase 10 — GitHub Actions and Jenkins)
+
+See [cicd.md](cicd.md) for pipeline explanations, plugin list, security notes, and troubleshooting.
+
+```bash
+# Build & verify immutable commit-SHA images locally
+IMAGE_TAG="$(git rev-parse --short=12 HEAD)"
+EVENTFLOW_BACKEND_IMAGE="eventflow-backend:${IMAGE_TAG}" \
+EVENTFLOW_FRONTEND_IMAGE="eventflow-frontend:${IMAGE_TAG}" \
+  ./scripts/docker/build.sh
+
+# Validate Helm templates with immutable SHA tag overrides
+helm lint infrastructure/helm/eventflow -f infrastructure/helm/eventflow/values-local.yaml
+helm template eventflow infrastructure/helm/eventflow \
+  --namespace eventflow \
+  -f infrastructure/helm/eventflow/values-local.yaml \
+  --set backend.image.tag="${IMAGE_TAG}" \
+  --set outboxRelay.image.tag="${IMAGE_TAG}" \
+  --set notificationWorker.image.tag="${IMAGE_TAG}" \
+  --set frontend.image.tag="${IMAGE_TAG}" \
+  --set-string config.EVENTFLOW_DEPLOYED_COMMIT="${IMAGE_TAG}" >/dev/null
+
+# Load immutable images into Kind and upgrade via Helm
+EVENTFLOW_BACKEND_IMAGE="eventflow-backend:${IMAGE_TAG}" \
+EVENTFLOW_FRONTEND_IMAGE="eventflow-frontend:${IMAGE_TAG}" \
+  ./scripts/docker/load-images.sh
+helm --kube-context kind-eventflow upgrade --install eventflow infrastructure/helm/eventflow \
+  --namespace eventflow --create-namespace \
+  -f infrastructure/helm/eventflow/values-local.yaml \
+  --set backend.image.tag="${IMAGE_TAG}" \
+  --set outboxRelay.image.tag="${IMAGE_TAG}" \
+  --set notificationWorker.image.tag="${IMAGE_TAG}" \
+  --set frontend.image.tag="${IMAGE_TAG}" \
+  --set-string config.EVENTFLOW_DEPLOYED_COMMIT="${IMAGE_TAG}"
+
+# Run CI/CD readiness + end-to-end smoke test
+./scripts/ci/smoke-test.sh
+
+# Inspect currently deployed commit stamp and rollback history
+kubectl --context kind-eventflow -n eventflow get configmap eventflow-config \
+  -o jsonpath='{.data.EVENTFLOW_DEPLOYED_COMMIT}{"\n"}'
+helm --kube-context kind-eventflow history eventflow -n eventflow
+
+# Roll back application/image tags (does NOT undo DB migrations)
+helm --kube-context kind-eventflow rollback eventflow <revision> -n eventflow
+
+# Start isolated local Jenkins controller (http://127.0.0.1:8081)
+export DOCKER_GID="$(stat -c '%g' /var/run/docker.sock)"
+docker compose -f cicd/jenkins/compose.yaml config --quiet
+docker compose -f cicd/jenkins/compose.yaml build
+docker compose -f cicd/jenkins/compose.yaml up -d
+docker exec eventflow-jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+```
+
+---
+
+## 16. Future phases (not implemented yet)
 
 Sections to populate as phases are completed:
 
-- **Phase 10 — CI/CD:** GitHub Actions, Jenkins pipelines, Trivy/Checkov scanning.
 - **Phase 11 — GitOps:** Argo CD installation and Application sync commands.
 - **Phase 12 — Observability:** Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry.
 - **Phase 13–14 — Terraform & AWS:** VPC, EKS, ECR, RDS, ElastiCache, MSK, IRSA, Secrets Manager.

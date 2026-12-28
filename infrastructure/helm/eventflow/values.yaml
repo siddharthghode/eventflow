@@ -11,6 +11,7 @@ secrets:
   existingSecret: eventflow-secrets
 
 config:
+  EVENTFLOW_DEPLOYED_COMMIT: "local"
   DJANGO_SETTINGS_MODULE: "config.settings.development"
   DJANGO_DEBUG: "false"
   # Keep strict Allowed-Hosts; backend probes send Host: backend.

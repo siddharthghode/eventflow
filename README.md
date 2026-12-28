@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA) on Kind, committed as `5d120ec`. Phases 0 through 8 were completed and committed (`91d5182` for Phase 8). See [docs/commands.md](docs/commands.md) for the single permanent command reference.
+**Current phase:** Phase 10 — CI/CD (GitHub Actions and Jenkins), ready for developer review. Phases 0 through 9 were completed and committed (`f144c63` for Phase 9). See [docs/commands.md](docs/commands.md) for the single permanent command reference.
 
 ## Implemented in Phase 1
 
@@ -25,9 +25,9 @@ Notification records start in `pending`. Creating a notification atomically stor
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, GitHub Actions CI, Jenkins CD, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
 ## Architecture
 
@@ -275,9 +275,10 @@ All commands (including Kustomize, Compose, cluster stop/start, logs, load gener
 7. **Phase 6 — Workers and reliability:** completed and committed (`5a3de66`).
 8. **Phase 7 — Docker and Compose:** completed and committed (`22875f5`).
 9. **Phase 8 — Kubernetes and Kind:** completed and committed (`91d5182`).
-10. **Phase 9 — Helm and autoscaling (HPA + KEDA):** Helm chart in `infrastructure/helm/eventflow/`, `metrics-server`, KEDA Kafka-lag scaling, modular scripts, and `docs/commands.md`; committed (`5d120ec`), awaiting developer review.
-11. **Phases 10–12 — CI/CD, GitOps, and observability.**
-12. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
-13. **Phase 15 — Scaling and load testing.**
+10. **Phase 9 — Helm and autoscaling (HPA + KEDA):** completed and committed (`f144c63`).
+11. **Phase 10 — CI/CD (GitHub Actions and Jenkins):** `.github/workflows/ci.yml`, `Jenkinsfile`, isolated `cicd/jenkins/` Compose setup, immutable commit-SHA tagging, and `scripts/ci/smoke-test.sh` (see [docs/cicd.md](docs/cicd.md)); awaiting developer review.
+12. **Phases 11–12 — GitOps (Argo CD) and observability.**
+13. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
+14. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 10 until Phase 9 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 11 until Phase 10 has been reviewed and approved.
