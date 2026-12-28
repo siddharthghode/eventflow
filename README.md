@@ -251,7 +251,7 @@ Open `http://127.0.0.1:8080` for the React dashboard (proxying `/api/` to Gunico
 
 ## Run on local Kubernetes with Helm and autoscaling (Phase 9 — recommended)
 
-The EventFlow Helm chart lives under `infrastructure/helm/eventflow/` and adds `backend` CPU HPA (`2–5` replicas at `70%` CPU) plus `notification-worker` KEDA Kafka-lag scaling (`1–5` replicas, `lagThreshold: "10"`):
+The EventFlow Helm chart lives under `infrastructure/helm/eventflow/` and adds `backend` CPU HPA (`1–3` replicas at `70%` CPU with stabilization windows) plus `notification-worker` KEDA Kafka-lag scaling (`1–3` replicas matching the 3 Kafka partitions, `lagThreshold: "10"`):
 
 ```bash
 ./scripts/k8s-metrics.sh install     # Pinned metrics-server v0.9.2 for Kind (required for HPA / kubectl top)
@@ -262,7 +262,7 @@ The EventFlow Helm chart lives under `infrastructure/helm/eventflow/` and adds `
 ./scripts/kubernetes/status.sh       # Nodes, pods, PVCs, Jobs, HPA, KEDA, Kafka lag, top
 ```
 
-All commands (including Kustomize, Compose, cluster stop/start, logs, load generation, upgrade, rollback, and safe cleanup) are maintained in [docs/commands.md](docs/commands.md). Kustomize guide: [docs/kubernetes.md](docs/kubernetes.md).
+All commands (including Kustomize, Compose, cluster stop/start, logs, load generation, upgrade, rollback, and safe cleanup) are maintained in [docs/commands.md](docs/commands.md). Helm & autoscaling guide: [docs/helm-autoscaling.md](docs/helm-autoscaling.md). Kustomize guide: [docs/kubernetes.md](docs/kubernetes.md).
 
 ## Development roadmap
 

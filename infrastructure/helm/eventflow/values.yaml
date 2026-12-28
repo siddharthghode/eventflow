@@ -171,7 +171,7 @@ backend:
     tag: "local"
     pullPolicy: IfNotPresent
   # Ignored when autoscaling.backend.enabled is true (HPA owns replicas).
-  replicas: 2
+  replicas: 1
   service:
     port: 8000
   terminationGracePeriodSeconds: 30
@@ -199,6 +199,10 @@ outboxRelay:
     pullPolicy: IfNotPresent
   # Safe to scale horizontally thanks to FOR UPDATE SKIP LOCKED + locked_by lease fencing.
   replicas: 1
+  command:
+    - python
+    - manage.py
+    - relay_outbox
   terminationGracePeriodSeconds: 30
   resources:
     requests:
@@ -222,6 +226,10 @@ notificationWorker:
     pullPolicy: IfNotPresent
   # Ignored when autoscaling.notificationWorker.enabled is true (KEDA owns replicas).
   replicas: 1
+  command:
+    - python
+    - manage.py
+    - run_notification_worker
   terminationGracePeriodSeconds: 30
   resources:
     requests:
@@ -281,16 +289,28 @@ ingress:
 autoscaling:
   backend:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 5
+    minReplicas: 1
+    maxReplicas: 3
     targetCPUUtilizationPercentage: 70
+    behavior:
+      scaleUp:
+        stabilizationWindowSeconds: 0
+        policies:
+          - type: Pods
+            value: 2
+            periodSeconds: 30
+      scaleDown:
+        stabilizationWindowSeconds: 60
+        policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 30
   notificationWorker:
     enabled: true
-    # Note: notification.events has 3 partitions by default.
-    # Replicas beyond topic.partitions (4..5) remain idle in the same consumer group
-    # unless you also increase Kafka topic partitions.
+    # notification.events has 3 partitions by default, so maxReplicas: 3 matches
+    # useful consumer parallelism without leaving idle replicas.
     minReplicas: 1
-    maxReplicas: 5
+    maxReplicas: 3
     lagThreshold: "10"
     pollingInterval: 15
     cooldownPeriod: 60

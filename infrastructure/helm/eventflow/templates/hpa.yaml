@@ -20,4 +20,8 @@ spec:
         target:
           type: Utilization
           averageUtilization: {{ .Values.autoscaling.backend.targetCPUUtilizationPercentage }}
+  {{- with .Values.autoscaling.backend.behavior }}
+  behavior:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}

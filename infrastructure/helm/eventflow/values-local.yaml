@@ -45,13 +45,26 @@ ingress:
 autoscaling:
   backend:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 5
+    minReplicas: 1
+    maxReplicas: 3
     targetCPUUtilizationPercentage: 70
+    behavior:
+      scaleUp:
+        stabilizationWindowSeconds: 0
+        policies:
+          - type: Pods
+            value: 2
+            periodSeconds: 30
+      scaleDown:
+        stabilizationWindowSeconds: 60
+        policies:
+          - type: Pods
+            value: 1
+            periodSeconds: 30
   notificationWorker:
     enabled: true
     minReplicas: 1
-    maxReplicas: 5
+    maxReplicas: 3
     lagThreshold: "10"
     pollingInterval: 15
     cooldownPeriod: 60

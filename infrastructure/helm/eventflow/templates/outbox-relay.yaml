@@ -76,7 +76,8 @@ spec:
         - name: outbox-relay
           image: {{ include "eventflow.image" .Values.outboxRelay.image | quote }}
           imagePullPolicy: {{ .Values.outboxRelay.image.pullPolicy }}
-          command: ["python", "manage.py", "relay_outbox"]
+          command:
+            {{- toYaml .Values.outboxRelay.command | nindent 12 }}
           envFrom:
             - configMapRef:
                 name: eventflow-config

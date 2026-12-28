@@ -4,8 +4,8 @@
 
 - **Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA).
 - **Last verified completed phases:** Phases 0–8 completed and committed (`91d5182` for Phase 8).
-- **Phase 9 status:** Implemented and verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`). Kustomize manifests under `infrastructure/kubernetes/base/` are retained intact; Helm (`infrastructure/helm/eventflow/`) is now the recommended deployment method. Ready for developer review.
-- **Git:** Phase 9 is committed and pushed as `5d120ec` on `origin/main`.
+- **Phase 9 status:** Implemented and fully verified live on `kind-eventflow` (`kindest/node:v1.37.0`, `helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`). Chart updated on 2026-12-28 with `backend` HPA `1–3` + `behavior` stabilization windows, `notification-worker` KEDA `1–3` (matching 3 Kafka partitions), parameterized relay/worker commands, and live **both HPA and KEDA** scale-up verification. Ready for developer review.
+- **Git:** Base Phase 9 commit `5d120ec` is on `origin/main`; chart polish, live HPA/KEDA re-verification, and `docs/helm-autoscaling.md` are uncommitted for developer review.
 
 ## Phase 9 implementation
 
@@ -31,7 +31,14 @@
 - Frontend tests (`cd frontend && npm test`): **12/12 passed**.
 - Backend full test suite via Docker Compose (unit + real Postgres, Redis, and Kafka integration): **86/86 passed** (`5.618s`). `manage.py check` reported no issues and `manage.py makemigrations --check --dry-run` reported no pending migrations. Both `backend/.venv` and `backend/venv` were synced to `backend/requirements.txt`.
 - Backend unit tests (`config.settings.testing` on host): **blocked by host Postgres permissions** (`permission denied to create database` when using the local host Postgres role).
-- Local Kind cluster check (2026-12-28): `kind-eventflow` is currently absent (`No kind clusters found`, empty `~/.kube/config`). Re-run cluster creation, image loading, `k8s-metrics.sh install`, `install-keda.sh`, and `helm/install.sh` when testing live Kubernetes again.
+- **Live Kind re-verification (2026-12-28):**
+  - Recreated `kind-eventflow` (`kindest/node:v1.37.0`), loaded all 5 local images, installed `metrics-server v0.9.2` and `kedacore/keda 2.21.2`, deployed Helm release `eventflow` (`rev 1`).
+  - **Pre-upgrade smoke test:** **PASS** (`2a9a65be-105b-433c-b566-f90b980f5c60` delivered).
+  - **Backend CPU HPA live test (`1–3` replicas, target `70%`, `scaleUp: 0s`, `scaleDown: 60s`):** `1` (`1%`) → `2` (`139%`) → `3` (`378%` / `490%`, `3/3` Running) under temporary `hpa-load` pod (`12` concurrent threads hitting `/api/health/`). Postgres connections stayed low (`1 active`, `4 idle`, `5 system`). After deleting `hpa-load` (`2%`), scaled `3` → `2` → `1` cleanly.
+  - **KEDA Kafka lag live test (`1–3` replicas, `lagThreshold: "10"`, 3 partitions):** Enqueued `400` simulated `console` notifications across 6 tenants. Lag hit **`30/10 (avg)`**, KEDA scaled `notification-worker` **`1 → 3`**, all 3 partitions drained to `LAG=0` with 3 distinct consumers (`p0: 157/157`, `p1: 220/220`, `p2: 144/144`), zero duplicates (`521` notifications, `521` delivered, `521` outbox published, `521` deliveries, `521` distinct notifications). Entered `ScaleDownStabilized` (`300s` default HPA window).
+  - **Helm upgrade/rollback & persistence:** Upgraded to `rev 2` (`NOTIFICATION_SUMMARY_CACHE_TTL=45`, `521` rows intact), rolled back to `rev 1` (`rev 3`, `521` rows intact), post-rollback smoke test **PASS** (`51fcfb68-eb9f-4426-9252-6c7fa624f2e2` delivered).
+  - **Node usage:** `1267m` CPU (`10%`), `2503Mi` RAM (`15%`).
+  - See [helm-autoscaling.md](helm-autoscaling.md) for full concepts, timings, and troubleshooting.
 - `metrics-server v0.9.2` verified: `kubectl top nodes` and `kubectl top pods -n eventflow` report real CPU/RAM metrics.
 - `kedacore/keda 2.21.2` installed in `keda` namespace: all 3 KEDA pods `1/1 Running`, all 6 `keda.sh` CRDs registered.
 - Clean Kustomize → Helm transition verified: PVCs (`postgres-data-postgres-0`, `kafka-data-kafka-0`) and `eventflow-secrets` preserved; `eventflow-migrate` (`Complete`) and `eventflow-kafka-init` (`Complete`) hooks finished cleanly without `--wait` deadlock.
@@ -49,10 +56,10 @@
 
 ## Known limitations
 
-- **Backend CPU HPA scale-up not load-tested:** HPA is active (`cpu: 1%/70%`, `min=2`, `max=5`, `replicas=2`), but synthetic CPU load was not run against Gunicorn because the local rate limit is `60/min` and Locust arrives in Phase 15.
 - **KEDA `2.21.2` admission warning:** With `minReplicaCount: 1` (no `idleReplicaCount`), `pollingInterval` and `cooldownPeriod` only control status/event refresh; HPA's sync period and `behavior.scaleDown.stabilizationWindowSeconds` (default `300s`) govern scaling and scale-down delay.
-- **Kafka partitions vs. `maxReplicaCount`:** `notification.events` has `3` partitions while `maxReplicaCount` is `5`; replicas 4–5 remain idle unless topic partitions are increased.
-- Single control-plane Kind node, single-replica PostgreSQL, single-node KRaft Kafka (`replication-factor=1`), `EMAIL_PROVIDER=console`, no Ingress controller.
+- **Kafka partitions:** `notification.events` has `3` partitions, matching `autoscaling.notificationWorker.maxReplicas: 3`. Increasing `maxReplicas` beyond `3` requires increasing topic partitions first (which changes key hashing for future messages).
+- **Host backend unit tests:** Blocked by local host Postgres role lacking `CREATEDB` permission (full 86/86 suite passes inside Docker Compose).
+- **Single-node local setup:** Single control-plane Kind node, single-replica PostgreSQL, single-node KRaft Kafka (`replication-factor=1`), `EMAIL_PROVIDER=console`, no Ingress controller.
 - No Argo CD, Jenkins, Terraform, or AWS resources introduced yet.
 
 ## Next task

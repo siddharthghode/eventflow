@@ -79,7 +79,8 @@ spec:
         - name: notification-worker
           image: {{ include "eventflow.image" .Values.notificationWorker.image | quote }}
           imagePullPolicy: {{ .Values.notificationWorker.image.pullPolicy }}
-          command: ["python", "manage.py", "run_notification_worker"]
+          command:
+            {{- toYaml .Values.notificationWorker.command | nindent 12 }}
           envFrom:
             - configMapRef:
                 name: eventflow-config
