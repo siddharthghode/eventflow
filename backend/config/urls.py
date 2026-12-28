@@ -23,6 +23,7 @@ from django.views.decorators.http import require_GET
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from notifications.rate_limit import get_redis_client
+from observability.metrics import metrics_view
 
 
 @require_GET
@@ -53,6 +54,7 @@ urlpatterns = [
     path("api/tenants/", include("tenants.urls")),
     path("api/notifications/", include("notifications.urls")),
     path("api/health/", health_check, name="health"),
+    path("metrics", metrics_view, name="metrics"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
 ]

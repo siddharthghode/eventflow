@@ -15,6 +15,18 @@ from kafka.errors import KafkaError
 from messaging.kafka_client import KafkaPublishError, create_producer, publish_notification_event
 from messaging.kafka_events import EventValidationError
 from notifications.models import OutboxEvent
+from observability.context import bind_observability_context
+from observability.metrics import (
+    KAFKA_PUBLISH_FAILURES_TOTAL,
+    OUTBOX_PUBLISH_TOTAL,
+    OUTBOX_RECOVERED_TOTAL,
+)
+from observability.tracing import (
+    context_from_traceparent,
+    get_tracer,
+    inject_trace_headers,
+    to_kafka_headers,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +120,7 @@ def recover_stale_processing_events(
             ("status", "available_at", "locked_at", "locked_by", "last_error", "updated_at"),
         )
 
+    OUTBOX_RECOVERED_TOTAL.inc(len(stale_events))
     logger.warning(
         "Recovered stale outbox events",
         extra={"recovered_count": len(stale_events), "lock_timeout_seconds": timeout},
@@ -282,88 +295,118 @@ def relay_outbox_batch(
                     )
                     if outcome == OutboxEvent.Status.FAILED:
                         stats["failed"] += 1
+                        OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="producer_init_error").inc()
                     elif outcome == OutboxEvent.Status.PENDING:
                         stats["retried"] += 1
+                        OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="producer_init_error").inc()
+                    KAFKA_PUBLISH_FAILURES_TOTAL.labels(topic=event.topic).inc()
                 logger.warning(
                     "Kafka producer initialization failed; released claimed outbox batch",
                     extra={"claimed_count": len(claimed)},
                 )
                 return stats
 
+        tracer = get_tracer("eventflow.outbox")
         for event in claimed:
-            try:
-                active_publisher(event.payload, topic=event.topic, producer=active_producer)
-            except EventValidationError as error:
-                outcome = mark_event_retry_or_failed(
-                    event,
-                    error,
-                    worker_id=owner,
-                    now=timezone.now() if now is None else current_time,
-                    max_attempts=limit,
-                    permanent=True,
-                    backoff_base_seconds=backoff_base_seconds,
-                    backoff_max_seconds=backoff_max_seconds,
-                    backoff_jitter_seconds=backoff_jitter_seconds,
-                )
-                if outcome == OutboxEvent.Status.FAILED:
-                    stats["failed"] += 1
-                logger.error(
-                    "Outbox event payload failed validation; marked failed permanently",
-                    extra={
-                        "outbox_event_id": str(event.pk),
-                        "tenant_id": str(event.tenant_id),
-                        "aggregate_id": str(event.aggregate_id),
-                        "attempts": event.attempts,
-                    },
-                )
-                continue
-            except (KafkaPublishError, OSError, TimeoutError, ValueError) as error:
-                outcome = mark_event_retry_or_failed(
-                    event,
-                    error,
-                    worker_id=owner,
-                    now=timezone.now() if now is None else current_time,
-                    max_attempts=limit,
-                    backoff_base_seconds=backoff_base_seconds,
-                    backoff_max_seconds=backoff_max_seconds,
-                    backoff_jitter_seconds=backoff_jitter_seconds,
-                )
-                if outcome == OutboxEvent.Status.FAILED:
-                    stats["failed"] += 1
-                elif outcome == OutboxEvent.Status.PENDING:
-                    stats["retried"] += 1
-                logger.warning(
-                    "Outbox event publish failed",
-                    extra={
-                        "outbox_event_id": str(event.pk),
-                        "tenant_id": str(event.tenant_id),
-                        "aggregate_id": str(event.aggregate_id),
-                        "attempts": event.attempts,
-                        "outcome": outcome,
-                    },
-                )
-                continue
+            parent_ctx = context_from_traceparent(getattr(event, "traceparent", ""))
+            with (
+                bind_observability_context(
+                    event_id=str(event.pk),
+                    notification_id=str(event.aggregate_id),
+                ),
+                tracer.start_as_current_span("outbox.relay_publish", context=parent_ctx) as span,
+            ):
+                span.set_attribute("messaging.system", "kafka")
+                span.set_attribute("messaging.destination.name", event.topic)
+                span.set_attribute("eventflow.event_id", str(event.pk))
+                span.set_attribute("eventflow.notification_id", str(event.aggregate_id))
+                try:
+                    if active_publisher is publish_notification_event:
+                        kafka_headers = to_kafka_headers(inject_trace_headers())
+                        active_publisher(
+                            event.payload,
+                            topic=event.topic,
+                            producer=active_producer,
+                            headers=kafka_headers,
+                        )
+                    else:
+                        active_publisher(event.payload, topic=event.topic, producer=active_producer)
+                except EventValidationError as error:
+                    outcome = mark_event_retry_or_failed(
+                        event,
+                        error,
+                        worker_id=owner,
+                        now=timezone.now() if now is None else current_time,
+                        max_attempts=limit,
+                        permanent=True,
+                        backoff_base_seconds=backoff_base_seconds,
+                        backoff_max_seconds=backoff_max_seconds,
+                        backoff_jitter_seconds=backoff_jitter_seconds,
+                    )
+                    if outcome == OutboxEvent.Status.FAILED:
+                        stats["failed"] += 1
+                    OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="validation_error").inc()
+                    logger.error(
+                        "Outbox event payload failed validation; marked failed permanently",
+                        extra={
+                            "outbox_event_id": str(event.pk),
+                            "tenant_id": str(event.tenant_id),
+                            "aggregate_id": str(event.aggregate_id),
+                            "attempts": event.attempts,
+                        },
+                    )
+                    continue
+                except (KafkaPublishError, OSError, TimeoutError, ValueError) as error:
+                    outcome = mark_event_retry_or_failed(
+                        event,
+                        error,
+                        worker_id=owner,
+                        now=timezone.now() if now is None else current_time,
+                        max_attempts=limit,
+                        backoff_base_seconds=backoff_base_seconds,
+                        backoff_max_seconds=backoff_max_seconds,
+                        backoff_jitter_seconds=backoff_jitter_seconds,
+                    )
+                    if outcome == OutboxEvent.Status.FAILED:
+                        stats["failed"] += 1
+                        OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="failed").inc()
+                    elif outcome == OutboxEvent.Status.PENDING:
+                        stats["retried"] += 1
+                        OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="retried").inc()
+                    KAFKA_PUBLISH_FAILURES_TOTAL.labels(topic=event.topic).inc()
+                    logger.warning(
+                        "Outbox event publish failed",
+                        extra={
+                            "outbox_event_id": str(event.pk),
+                            "tenant_id": str(event.tenant_id),
+                            "aggregate_id": str(event.aggregate_id),
+                            "attempts": event.attempts,
+                            "outcome": outcome,
+                        },
+                    )
+                    continue
 
-            try:
-                recorded = mark_event_published(
-                    event,
-                    worker_id=owner,
-                    now=timezone.now() if now is None else current_time,
-                )
-            except DatabaseError:
-                logger.exception(
-                    "Kafka acknowledged outbox event but DB status update failed; "
-                    "event will be republished after lock recovery (at-least-once delivery)",
-                    extra={
-                        "outbox_event_id": str(event.pk),
-                        "tenant_id": str(event.tenant_id),
-                        "aggregate_id": str(event.aggregate_id),
-                    },
-                )
-                raise
+                try:
+                    recorded = mark_event_published(
+                        event,
+                        worker_id=owner,
+                        now=timezone.now() if now is None else current_time,
+                    )
+                except DatabaseError:
+                    logger.exception(
+                        "Kafka acknowledged outbox event but DB status update failed; "
+                        "event will be republished after lock recovery (at-least-once delivery)",
+                        extra={
+                            "outbox_event_id": str(event.pk),
+                            "tenant_id": str(event.tenant_id),
+                            "aggregate_id": str(event.aggregate_id),
+                        },
+                    )
+                    raise
 
-            if recorded:
-                stats["published"] += 1
+                if recorded:
+                    stats["published"] += 1
+                    OUTBOX_PUBLISH_TOTAL.labels(topic=event.topic, outcome="published").inc()
     finally:
         if owned_producer and active_producer is not None:
             try:

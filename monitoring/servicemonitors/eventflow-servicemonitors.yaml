@@ -1,0 +1,59 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: eventflow-backend
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: eventflow
+spec:
+  namespaceSelector:
+    matchNames:
+      - eventflow
+  selector:
+    matchLabels:
+      app: backend
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: eventflow-outbox-relay
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: eventflow
+spec:
+  namespaceSelector:
+    matchNames:
+      - eventflow
+  selector:
+    matchLabels:
+      app: outbox-relay
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: eventflow-notification-worker
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: eventflow
+spec:
+  namespaceSelector:
+    matchNames:
+      - eventflow
+  selector:
+    matchLabels:
+      app: notification-worker
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

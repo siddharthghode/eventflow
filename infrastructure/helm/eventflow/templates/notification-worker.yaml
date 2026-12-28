@@ -1,3 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: notification-worker
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "notification-worker" "context" .) | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    app: notification-worker
+  ports:
+    - name: metrics
+      port: {{ .Values.config.NOTIFICATION_WORKER_METRICS_PORT | default 9102 | int }}
+      targetPort: metrics
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -81,6 +97,12 @@ spec:
           imagePullPolicy: {{ .Values.notificationWorker.image.pullPolicy }}
           command:
             {{- toYaml .Values.notificationWorker.command | nindent 12 }}
+          ports:
+            - name: metrics
+              containerPort: {{ .Values.config.NOTIFICATION_WORKER_METRICS_PORT | default 9102 | int }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: eventflow-notification-worker
           envFrom:
             - configMapRef:
                 name: eventflow-config

@@ -77,14 +77,15 @@ pipeline {
                     set -euo pipefail
                     bash -n scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
                         scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-                        scripts/test/*.sh scripts/ci/*.sh
+                        scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
                     if command -v shellcheck >/dev/null 2>&1; then
                         shellcheck -e SC1091 scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
                             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-                            scripts/test/*.sh scripts/ci/*.sh
+                            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
                     fi
                     docker compose config --quiet
                     kubectl kustomize infrastructure/kubernetes/base >/dev/null
+                    kubectl kustomize monitoring >/dev/null
                 '''
             }
         }
@@ -127,7 +128,7 @@ pipeline {
                         -e EVENTFLOW_KAFKA_INTEGRATION=0 \
                         python:3.12-slim sh -c '
                             pip install --no-cache-dir -q -r requirements.txt &&
-                            python -m compileall -q accounts config messaging notifications tenants &&
+                            python -m compileall -q accounts config messaging notifications observability tenants &&
                             python manage.py check &&
                             python manage.py makemigrations --check --dry-run &&
                             python manage.py test --verbosity=1

@@ -7,6 +7,8 @@ from django.db import DatabaseError
 from kafka.errors import KafkaError
 
 from notifications.outbox import default_worker_id, relay_outbox_batch
+from observability.metrics import BacklogRefresher, start_metrics_http_server
+from observability.tracing import init_tracing
 
 
 class Command(BaseCommand):
@@ -63,6 +65,11 @@ class Command(BaseCommand):
             raise CommandError("--lock-timeout must be greater than 0.")
 
         worker_id = options["worker_id"] or default_worker_id()
+        init_tracing(service_name="eventflow-outbox-relay")
+        backlog_refresher = BacklogRefresher(settings.METRICS_BACKLOG_REFRESH_SECONDS)
+        if not options["once"]:
+            start_metrics_http_server(settings.OUTBOX_RELAY_METRICS_PORT)
+            backlog_refresher.maybe_refresh()
         stop_event = Event()
         previous_handlers = {}
 
@@ -81,6 +88,8 @@ class Command(BaseCommand):
 
         try:
             while not stop_event.is_set():
+                if not options["once"]:
+                    backlog_refresher.maybe_refresh()
                 try:
                     stats = relay_outbox_batch(
                         batch_size=batch_size,

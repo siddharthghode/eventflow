@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 11 — Argo CD and GitOps.
-- Last verified completed phases: Phases 0–10 completed and committed (`a0d1f9f`, GitHub Actions CI passed).
+- Current phase: Phase 12 — Observability and Monitoring.
+- Last verified completed phases: Phases 0–11 completed and committed (`7e9c2d7`).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -305,7 +305,7 @@ eventflow/
 - Implement Loki and Grafana Alloy.
 - Implement Alertmanager.
 - Implement OpenTelemetry tracing.
-- Monitor notification throughput, failures, latency and infrastructure.
+- **Verified in this repository (2026-12-28):** `backend/observability/` (Gunicorn multiprocess-safe Prometheus metrics with strict low-cardinality labels, `X-Forwarded-For` protection + Nginx `/metrics` `404`, `outbox-relay:9101` & `notification-worker:9102` metric servers, structured JSON logging with secret/PII redaction, lightweight OpenTelemetry W3C `traceparent` propagation via `OutboxEvent.traceparent` migration `0004` + Kafka headers; Tempo documented for larger clusters), `POD_IP` Downward API in `backend.yaml`/`settings/base.py`, `monitoring/` (`kustomization.yaml`, 5 provisioned Grafana dashboards, 9 Prometheus alert rules, 3 ServiceMonitors, `README.md`), `gitops/applications/monitoring.yaml` (5 separate Argo CD Applications), `gitops/environments/local/{monitoring,loki,alloy,kafka-exporter}-values.yaml`, and `scripts/monitoring/{install,status,port-forward,uninstall}.sh`. Live Kind verification: `9/9` monitoring pods `Running` (`0` restarts, `ClusterIP` only, `~1080Mi` RAM, node `8%` CPU / `35%` RAM), **5/5 EventFlow Grafana dashboards**, **9/9 alert rules (`health=ok`)**, `kafka-exporter` `up=1` (`lag=0`, `3` partitions), Alertmanager `local-null` healthy, Loki ingesting logs from all EventFlow services, Argo CD `eventflow` `Synced`+`Healthy`, smoke test **PASS**. Tests: **94/94 backend** (`6.345s`, Postgres+Redis+Kafka+observability), **12/12 frontend**, isolated Gunicorn 2-worker/relay/worker/Nginx live checks **PASS**. Ready for developer review.
 
 ### Phase 13 — Terraform and AWS Infrastructure
 
@@ -415,14 +415,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 11 — Argo CD and GitOps.
+Current phase: Phase 12 — Observability and Monitoring.
 
-Last verified completed phases: Phases 0–10 completed and committed (`a0d1f9f`, GitHub Actions run `5224607...` passed in `1m4s`).
+Last verified completed phases: Phases 0–11 completed and committed (`7e9c2d7`).
 
-Phase 11 status: Argo CD (`v3.6.7` / chart `10.20.14`), lifecycle scripts (`scripts/gitops/`), multi-source GitOps manifests (`gitops/`), StatefulSet prune/delete protection, Jenkins `MANUAL_HELM_OVERRIDE=false` handoff, and GitHub Actions GitOps validation are implemented and verified live on `kind-eventflow` (2026-12-28).
+Phase 12 status: Lightweight observability stack (`kps 96.11.1`, `loki 7.8.0`, `alloy 1.17.0`, `kafka-exporter 4.2.0`), Django/worker/relay Prometheus instrumentation, structured JSON logging with secret redaction, OpenTelemetry W3C trace propagation (`OutboxEvent.traceparent` migration `0004` + Kafka headers), 5 provisioned Grafana dashboards, 9 alert rules, 3 ServiceMonitors, Argo CD monitoring manifests (`gitops/applications/monitoring.yaml`), and `scripts/monitoring/` are implemented and verified locally (2026-12-28).
 
-Verified (2026-12-28): `bash -n`, `shellcheck -e SC1091` across all scripts, YAML validation, `helm lint` + `helm template` with `values-local.yaml` + `gitops/environments/local/values.yaml`, Argo CD `7/7` Pods Running (`ClusterIP` only), `eventflow` Application **`Synced` + `Healthy`**, self-healing (`30 → 99 → 30`), reconciliation (`30 → 45 → 30`), PVC UIDs intact (`kafka-data-kafka-0`, `postgres-data-postgres-0`), `523` DB rows intact, HPA/KEDA unaffected, and `./scripts/ci/smoke-test.sh` (**PASS**). Note: live sync ran against `origin/main` (`a0d1f9f`) with `f144c6346e50` Helm parameters; once Phase 11 is pushed, apply `gitops/applications/eventflow.yaml` to activate multi-source `$values/gitops/environments/local/values.yaml`. No Terraform, AWS, Prometheus, or Grafana were introduced.
+Verified (2026-12-28): `bash -n`, `shellcheck -e SC1091`, `helm lint`, `kubectl kustomize monitoring`, YAML/JSON checks, **12/12 frontend tests** + Vite build (`452ms`), **94/94 backend tests** (`6.345s` with real Postgres/Redis/Kafka + 8 observability tests), isolated Gunicorn 2-worker/relay/worker/Nginx live check (`403` on `X-Forwarded-For`, `404` on Nginx `/metrics`), `9/9` Kind monitoring pods Running (`0` restarts, `ClusterIP` only, `~1080Mi` RAM, node `8%` CPU / `35%` RAM), **5/5 Grafana EventFlow dashboards loaded**, **9/9 Prometheus alert rules loaded (`health=ok`)**, `kafka-exporter` `up=1` (`lag=0`, `3` partitions), Loki receiving logs from all EventFlow services, Alertmanager `local-null` healthy, Argo CD `eventflow` `Synced` + `Healthy`, and `./scripts/ci/smoke-test.sh` **PASS**. Pending post-push: load Phase 12 image SHA, update `gitops/environments/local/values.yaml`, push, and apply `gitops/applications/monitoring.yaml` so Kind scrapes the new `/metrics` endpoints (`backend:8000`, `outbox-relay:9101`, `notification-worker:9102`). Kind `local-path-provisioner` does not emit `kubelet_volume_stats_used_bytes`; Grafana Tempo is documented in `monitoring/README.md` (not deployed locally to preserve host RAM). No Terraform or AWS resources were introduced.
 
-Do not begin Phase 12 until the developer reviews and approves Phase 11.
+Do not begin Phase 13 until the developer reviews and approves Phase 12.
 
-Next task: developer review of Phase 11 (commit/push and apply `gitops/applications/eventflow.yaml`).
+Next task: developer review of Phase 12 (commit/push, load new image SHA, update `gitops/environments/local/values.yaml`, and apply `gitops/applications/monitoring.yaml`).

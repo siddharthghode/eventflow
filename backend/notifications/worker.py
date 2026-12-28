@@ -1,6 +1,7 @@
 from datetime import timedelta
 import json
 import logging
+import time
 import uuid
 
 from django.conf import settings
@@ -8,6 +9,7 @@ from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 from kafka.errors import CommitFailedError, KafkaError
 from kafka.structs import OffsetAndMetadata, TopicPartition
+from opentelemetry.trace import SpanKind, StatusCode
 
 from messaging.kafka_client import create_consumer
 from messaging.kafka_events import EventValidationError, deserialize_notification_event
@@ -22,6 +24,20 @@ from notifications.outbox import (
     calculate_retry_delay_seconds,
     default_worker_id,
     sanitize_error_message,
+)
+from observability.context import bind_observability_context
+from observability.metrics import (
+    WORKER_DELIVERY_TOTAL,
+    WORKER_INVALID_EVENTS_TOTAL,
+    WORKER_PROCESSED_TOTAL,
+    WORKER_PROCESSING_DURATION_SECONDS,
+    WORKER_RECOVERED_TOTAL,
+    WORKER_RETRIES_TOTAL,
+)
+from observability.tracing import (
+    extract_kafka_trace_headers,
+    extract_trace_context,
+    get_tracer,
 )
 
 logger = logging.getLogger(__name__)
@@ -389,77 +405,94 @@ def _deliver_claimed(
     retry_jitter_seconds=None,
 ):
     limit = settings.NOTIFICATION_MAX_ATTEMPTS if max_attempts is None else max_attempts
-    try:
-        result = provider.send(notification)
-    except PermanentEmailDeliveryError as error:
-        outcome = _mark_delivery_failed_or_retry(
-            delivery,
-            notification,
-            error,
-            worker_id=worker_id,
-            now=now or timezone.now(),
-            max_attempts=limit,
-            permanent=True,
-            retry_base_seconds=retry_base_seconds,
-            retry_max_seconds=retry_max_seconds,
-            retry_jitter_seconds=retry_jitter_seconds,
-        )
-        logger.error(
-            "Permanent notification delivery failure",
-            extra={
-                "event_id": str(delivery.event_id),
-                "notification_id": str(delivery.notification_uuid),
-                "tenant_id": str(delivery.tenant_uuid),
-                "attempts": delivery.attempts,
-                "outcome": outcome,
-            },
-        )
-        return outcome or "ownership_lost"
-    except (TransientEmailDeliveryError, OSError, TimeoutError, RuntimeError) as error:
-        outcome = _mark_delivery_failed_or_retry(
-            delivery,
-            notification,
-            error,
-            worker_id=worker_id,
-            now=now or timezone.now(),
-            max_attempts=limit,
-            permanent=False,
-            retry_base_seconds=retry_base_seconds,
-            retry_max_seconds=retry_max_seconds,
-            retry_jitter_seconds=retry_jitter_seconds,
-        )
-        logger.warning(
-            "Transient notification delivery failure",
-            extra={
-                "event_id": str(delivery.event_id),
-                "notification_id": str(delivery.notification_uuid),
-                "tenant_id": str(delivery.tenant_uuid),
-                "attempts": delivery.attempts,
-                "outcome": outcome,
-            },
-        )
-        return "retried" if outcome == NotificationDelivery.Status.PENDING else (outcome or "ownership_lost")
+    tracer = get_tracer("eventflow.email")
+    with tracer.start_as_current_span("email.deliver") as span:
+        span.set_attribute("eventflow.provider", provider.name)
+        span.set_attribute("eventflow.event_id", str(delivery.event_id))
+        span.set_attribute("eventflow.notification_id", str(delivery.notification_uuid))
+        span.set_attribute("eventflow.attempt", delivery.attempts)
+        try:
+            result = provider.send(notification)
+        except PermanentEmailDeliveryError as error:
+            span.set_status(StatusCode.ERROR)
+            outcome = _mark_delivery_failed_or_retry(
+                delivery,
+                notification,
+                error,
+                worker_id=worker_id,
+                now=now or timezone.now(),
+                max_attempts=limit,
+                permanent=True,
+                retry_base_seconds=retry_base_seconds,
+                retry_max_seconds=retry_max_seconds,
+                retry_jitter_seconds=retry_jitter_seconds,
+            )
+            WORKER_DELIVERY_TOTAL.labels(provider=provider.name, outcome="failed").inc()
+            logger.error(
+                "Permanent notification delivery failure",
+                extra={
+                    "event_id": str(delivery.event_id),
+                    "notification_id": str(delivery.notification_uuid),
+                    "tenant_id": str(delivery.tenant_uuid),
+                    "attempts": delivery.attempts,
+                    "outcome": outcome,
+                },
+            )
+            return outcome or "ownership_lost"
+        except (TransientEmailDeliveryError, OSError, TimeoutError, RuntimeError) as error:
+            span.set_status(StatusCode.ERROR)
+            outcome = _mark_delivery_failed_or_retry(
+                delivery,
+                notification,
+                error,
+                worker_id=worker_id,
+                now=now or timezone.now(),
+                max_attempts=limit,
+                permanent=False,
+                retry_base_seconds=retry_base_seconds,
+                retry_max_seconds=retry_max_seconds,
+                retry_jitter_seconds=retry_jitter_seconds,
+            )
+            if outcome == NotificationDelivery.Status.PENDING:
+                WORKER_RETRIES_TOTAL.labels(provider=provider.name).inc()
+                WORKER_DELIVERY_TOTAL.labels(provider=provider.name, outcome="retried").inc()
+            else:
+                WORKER_DELIVERY_TOTAL.labels(provider=provider.name, outcome="failed").inc()
+            logger.warning(
+                "Transient notification delivery failure",
+                extra={
+                    "event_id": str(delivery.event_id),
+                    "notification_id": str(delivery.notification_uuid),
+                    "tenant_id": str(delivery.tenant_uuid),
+                    "attempts": delivery.attempts,
+                    "outcome": outcome,
+                },
+            )
+            return "retried" if outcome == NotificationDelivery.Status.PENDING else (outcome or "ownership_lost")
 
-    try:
-        recorded = _mark_delivery_succeeded(
-            delivery,
-            notification,
-            result,
-            worker_id=worker_id,
-            now=now or timezone.now(),
-        )
-    except DatabaseError:
-        logger.exception(
-            "Email provider accepted notification but DB status update failed; "
-            "duplicate email delivery is possible after recovery (at-least-once delivery)",
-            extra={
-                "event_id": str(delivery.event_id),
-                "notification_id": str(delivery.notification_uuid),
-                "provider_message_id": result.message_id,
-            },
-        )
-        raise
-    return "delivered" if recorded else "ownership_lost"
+        try:
+            recorded = _mark_delivery_succeeded(
+                delivery,
+                notification,
+                result,
+                worker_id=worker_id,
+                now=now or timezone.now(),
+            )
+        except DatabaseError:
+            span.set_status(StatusCode.ERROR)
+            logger.exception(
+                "Email provider accepted notification but DB status update failed; "
+                "duplicate email delivery is possible after recovery (at-least-once delivery)",
+                extra={
+                    "event_id": str(delivery.event_id),
+                    "notification_id": str(delivery.notification_uuid),
+                    "provider_message_id": result.message_id,
+                },
+            )
+            raise
+        if recorded:
+            WORKER_DELIVERY_TOTAL.labels(provider=provider.name, outcome="delivered").inc()
+        return "delivered" if recorded else "ownership_lost"
 
 
 def process_notification_event(
@@ -540,32 +573,76 @@ def process_kafka_record(
 ):
     """Validate, process, and manually commit a single Kafka record."""
     active_provider = get_email_provider() if provider is None else provider
-    try:
-        event = deserialize_notification_event(record.value)
-    except EventValidationError as error:
-        logger.error(
-            "Invalid or unsupported Kafka notification event; recording failure and committing offset",
-            extra={
-                "kafka_topic": record.topic,
-                "kafka_partition": record.partition,
-                "kafka_offset": record.offset,
-                "error": sanitize_error_message(error),
-            },
-        )
-        _record_invalid_event(record.value, error, provider_name=active_provider.name)
-        _commit_record_offset(consumer, record)
-        return "invalid_event"
+    start = time.perf_counter()
+    trace_headers = extract_kafka_trace_headers(getattr(record, "headers", None))
+    parent_ctx = extract_trace_context(trace_headers)
+    tracer = get_tracer("eventflow.worker")
+    correlation_id = trace_headers.get("x-correlation-id", "")
 
-    outcome, should_commit = process_notification_event(
-        event,
-        worker_id=worker_id,
-        provider=active_provider,
-        max_attempts=max_attempts,
-        lock_timeout_seconds=lock_timeout_seconds,
-    )
-    if should_commit:
-        _commit_record_offset(consumer, record)
-    return outcome
+    with (
+        bind_observability_context(correlation_id=correlation_id or None),
+        tracer.start_as_current_span(
+            "kafka.consume_notification",
+            context=parent_ctx,
+            kind=SpanKind.CONSUMER,
+        ) as span,
+    ):
+        span.set_attribute("messaging.system", "kafka")
+        span.set_attribute("messaging.destination.name", record.topic)
+        span.set_attribute("messaging.kafka.partition", record.partition)
+        span.set_attribute("messaging.kafka.offset", record.offset)
+        try:
+            event = deserialize_notification_event(record.value)
+        except EventValidationError as error:
+            span.set_status(StatusCode.ERROR)
+            WORKER_INVALID_EVENTS_TOTAL.inc()
+            WORKER_PROCESSED_TOTAL.labels(
+                provider=active_provider.name,
+                outcome="invalid_event",
+                mode="consume",
+            ).inc()
+            WORKER_PROCESSING_DURATION_SECONDS.labels(
+                provider=active_provider.name,
+                mode="consume",
+            ).observe(time.perf_counter() - start)
+            logger.error(
+                "Invalid or unsupported Kafka notification event; recording failure and committing offset",
+                extra={
+                    "kafka_topic": record.topic,
+                    "kafka_partition": record.partition,
+                    "kafka_offset": record.offset,
+                    "error": sanitize_error_message(error),
+                },
+            )
+            _record_invalid_event(record.value, error, provider_name=active_provider.name)
+            _commit_record_offset(consumer, record)
+            return "invalid_event"
+
+        span.set_attribute("eventflow.event_id", event["event_id"])
+        span.set_attribute("eventflow.notification_id", event["notification_id"])
+        with bind_observability_context(
+            event_id=event["event_id"],
+            notification_id=event["notification_id"],
+        ):
+            outcome, should_commit = process_notification_event(
+                event,
+                worker_id=worker_id,
+                provider=active_provider,
+                max_attempts=max_attempts,
+                lock_timeout_seconds=lock_timeout_seconds,
+            )
+            if should_commit:
+                _commit_record_offset(consumer, record)
+            WORKER_PROCESSED_TOTAL.labels(
+                provider=active_provider.name,
+                outcome=str(outcome),
+                mode="consume",
+            ).inc()
+            WORKER_PROCESSING_DURATION_SECONDS.labels(
+                provider=active_provider.name,
+                mode="consume",
+            ).observe(time.perf_counter() - start)
+            return outcome
 
 
 def recover_stale_deliveries(
@@ -627,6 +704,7 @@ def recover_stale_deliveries(
             ("status", "next_retry_at", "locked_at", "locked_by", "last_error", "updated_at"),
         )
 
+    WORKER_RECOVERED_TOTAL.inc(len(stale))
     logger.warning("Recovered stale notification deliveries", extra={"recovered_count": len(stale)})
     return len(stale)
 
@@ -731,17 +809,31 @@ def process_due_retries(
             stats["delivered"] += 1
             continue
 
-        outcome = _deliver_claimed(
-            delivery,
-            notification,
-            provider=active_provider,
-            worker_id=owner,
-            now=now,
-            max_attempts=limit,
-            retry_base_seconds=retry_base_seconds,
-            retry_max_seconds=retry_max_seconds,
-            retry_jitter_seconds=retry_jitter_seconds,
-        )
+        start_retry = time.perf_counter()
+        with bind_observability_context(
+            event_id=str(delivery.event_id),
+            notification_id=str(delivery.notification_uuid),
+        ):
+            outcome = _deliver_claimed(
+                delivery,
+                notification,
+                provider=active_provider,
+                worker_id=owner,
+                now=now,
+                max_attempts=limit,
+                retry_base_seconds=retry_base_seconds,
+                retry_max_seconds=retry_max_seconds,
+                retry_jitter_seconds=retry_jitter_seconds,
+            )
+        WORKER_PROCESSED_TOTAL.labels(
+            provider=active_provider.name,
+            outcome=str(outcome),
+            mode="retry",
+        ).inc()
+        WORKER_PROCESSING_DURATION_SECONDS.labels(
+            provider=active_provider.name,
+            mode="retry",
+        ).observe(time.perf_counter() - start_retry)
         if outcome == "delivered":
             stats["delivered"] += 1
         elif outcome == "retried":

@@ -18,3 +18,12 @@ CACHES = {
 }
 EMAIL_PROVIDER = "console"
 SES_FROM_EMAIL = "no-reply@example.test"
+OUTBOX_RELAY_METRICS_PORT = 0
+NOTIFICATION_WORKER_METRICS_PORT = 0
+OTEL_TRACES_EXPORTER = "none"
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"null": {"class": "logging.NullHandler"}},
+    "root": {"handlers": ["null"], "level": "WARNING"},
+}

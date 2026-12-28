@@ -73,7 +73,7 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
 
       - name: Check Python syntax
-        run: python -m compileall -q accounts config messaging notifications tenants
+        run: python -m compileall -q accounts config messaging notifications observability tenants
 
       - name: Run Django system and migration checks
         run: |
@@ -126,10 +126,10 @@ jobs:
         run: |
           bash -n scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
           shellcheck -e SC1091 scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
 
       - name: Validate Argo CD Application and GitOps values
         run: |
@@ -175,8 +175,24 @@ jobs:
           test -s /tmp/eventflow-rendered.yaml
           grep -q "argocd.argoproj.io/sync-options: Prune=false,Delete=false" /tmp/eventflow-rendered.yaml
 
-      - name: Validate Kustomize base manifests
-        run: kubectl kustomize infrastructure/kubernetes/base > /dev/null
+      - name: Validate Kustomize base and monitoring manifests
+        run: |
+          kubectl kustomize infrastructure/kubernetes/base > /dev/null
+          kubectl kustomize monitoring > /dev/null
+          python3 - <<'PY'
+          import glob, json, yaml
+          with open("gitops/applications/monitoring.yaml", "r", encoding="utf-8") as f:
+              docs = [d for d in yaml.safe_load_all(f) if d]
+          assert len(docs) >= 4, f"Expected multiple monitoring Applications, got {len(docs)}"
+          for d in docs:
+              assert d["kind"] == "Application"
+              assert "resources-finalizer.argocd.argoproj.io" not in d["metadata"].get("finalizers", [])
+          for path in sorted(glob.glob("monitoring/dashboards/*.json")):
+              with open(path, "r", encoding="utf-8") as f:
+                  dash = json.load(f)
+              assert dash.get("uid") and dash.get("title") and dash.get("panels"), f"Invalid dashboard: {path}"
+          print(f"Monitoring GitOps ({len(docs)} apps) and dashboards OK")
+          PY
 
       - name: Build Docker images with immutable commit-SHA tags (no push)
         run: |

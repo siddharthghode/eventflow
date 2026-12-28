@@ -88,6 +88,14 @@ spec:
           ports:
             - name: http
               containerPort: {{ .Values.backend.service.port }}
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: eventflow-backend
+            # Allow Prometheus pod-IP scrapes of /metrics without using ALLOWED_HOSTS="*".
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
           envFrom:
             - configMapRef:
                 name: eventflow-config

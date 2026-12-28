@@ -25,6 +25,7 @@ from notifications.serializers import (
     NotificationSummarySerializer,
 )
 from notifications.services import create_notification_with_outbox
+from observability.metrics import NOTIFICATIONS_CREATED_TOTAL
 from tenants.permissions import TenantContextPermission
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,7 @@ class NotificationListCreateView(APIView):
         try:
             rate = consume_notification_create_token(tenant_id)
         except (redis.RedisError, OSError):
+            NOTIFICATIONS_CREATED_TOTAL.labels(outcome="unavailable").inc()
             logger.exception("Notification rate limiter unavailable; rejecting create request")
             return Response(
                 {"detail": "Notification creation is temporarily unavailable. Please retry shortly."},
@@ -89,6 +91,7 @@ class NotificationListCreateView(APIView):
             "X-RateLimit-Remaining": str(rate["remaining"]),
         }
         if not rate["allowed"]:
+            NOTIFICATIONS_CREATED_TOTAL.labels(outcome="rate_limited").inc()
             rate_headers["Retry-After"] = str(rate["retry_after"])
             return Response(
                 {"detail": "Notification creation rate limit exceeded for this tenant."},
@@ -124,17 +127,20 @@ class NotificationListCreateView(APIView):
             if notification is None:
                 raise
             if notification.request_hash != request_hash:
+                NOTIFICATIONS_CREATED_TOTAL.labels(outcome="conflict").inc()
                 return Response(
                     {"detail": "This idempotency key was already used with a different request."},
                     status=status.HTTP_409_CONFLICT,
                     headers=rate_headers,
                 )
+            NOTIFICATIONS_CREATED_TOTAL.labels(outcome="idempotent_replay").inc()
             return Response(
                 NotificationSerializer(notification).data,
                 status=status.HTTP_200_OK,
                 headers=rate_headers,
             )
 
+        NOTIFICATIONS_CREATED_TOTAL.labels(outcome="created").inc()
         return Response(
             NotificationSerializer(notification).data,
             status=status.HTTP_201_CREATED,

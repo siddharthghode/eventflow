@@ -21,6 +21,10 @@ data:
             return 200 "ok\n";
         }
 
+        location = /metrics {
+            return 404;
+        }
+
         location /api/ {
             proxy_pass http://backend:{{ .Values.backend.service.port }};
             proxy_http_version 1.1;

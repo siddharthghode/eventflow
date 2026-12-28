@@ -2,9 +2,44 @@
 
 ## Current position
 
-- **Current phase:** Phase 11 — Argo CD and GitOps.
-- **Last verified completed phases:** Phases 0–10 completed and committed (`a0d1f9f` for Phase 10 ShellCheck fix; GitHub Actions run `5224607...` **PASSED** in `1m4s`).
-- **Phase 11 status:** Implemented and verified live on `kind-eventflow` (uncommitted for developer review). Argo CD `v3.6.7` (`argo/argo-cd 10.20.14`) installed in `argocd`, `eventflow` Application verified **`Synced` + `Healthy`**, self-healing (`30 → 99 → 30`), declarative reconciliation (`30 → 45 → 30`), PVC UIDs & `523` DB rows preserved, HPA/KEDA compatible, and post-sync smoke test **PASS**.
+- **Current phase:** Phase 12 — Observability and Monitoring.
+- **Last verified completed phases:** Phases 0–11 completed and committed (`7e9c2d7`).
+- **Phase 12 status:** Implemented and verified locally (uncommitted for developer review). Monitoring stack (`kps` `96.11.1`, `loki` `7.8.0`, `alloy` `1.17.0`, `kafka-exporter` `4.2.0`, 9 alert rules, 3 ServiceMonitors, 5 provisioned Grafana dashboards) is live in `monitoring` (`9/9` Pods `Running`, `0` restarts). Backend/worker/relay instrumentation (`eventflow-backend:phase12-local`) passed **94/94** tests and isolated Gunicorn/relay/worker/Nginx live checks.
+
+## Phase 12 implementation
+
+- **Application instrumentation (`backend/observability/`):**
+  - `metrics.py`: Prometheus HTTP, active requests, DB query latency/count, notification create outcomes, outbox publish/recovery/backlog gauges, Kafka publish failures, worker processing count/latency/delivery/retries/invalid events. Strictly low-cardinality labels (zero `tenant_id`, `email`, `recipient`, `notification_id`, `event_id`, `api_key`). Gunicorn 2-worker multiprocess support (`PROMETHEUS_MULTIPROC_DIR` + `config/gunicorn.conf.py` `child_exit`). Internal `/metrics` rejects `X-Forwarded-For` without `METRICS_AUTH_TOKEN`, and Nginx returns `404` on `/metrics`. Dedicated internal servers on `outbox-relay:9101` and `notification-worker:9102`.
+  - `context.py` + `logging.py`: structured single-line JSON logging (`LOG_FORMAT=json`) with `correlation_id`, `event_id`, `notification_id`, `trace_id`, `span_id`, and automatic secret/PII redaction (`ef_...`, `Bearer ...`, `password`, `token`, `api_key`, `recipient`, `email`, `subject`, `message`).
+  - `tracing.py` + `notifications/migrations/0004_outboxevent_traceparent.py`: lightweight OpenTelemetry W3C `traceparent` propagation across HTTP → PostgreSQL `OutboxEvent.traceparent` → Kafka record headers → worker → email delivery (v1 Kafka JSON schema unchanged; delivery/offset semantics unchanged). Tempo architecture documented in `monitoring/README.md` (not deployed locally to keep RAM lean).
+  - `middleware.py`: `X-Correlation-ID` propagation/sanitization, HTTP/DB metrics, OTel server spans, quiet `/api/health/` & `/metrics` access logging.
+  - `POD_IP` Downward API added in `infrastructure/helm/eventflow/templates/backend.yaml` and `backend/config/settings/base.py` so Prometheus pod-IP scrapes pass `ALLOWED_HOSTS` without `*`.
+- **Monitoring stack & GitOps:**
+  - `gitops/applications/monitoring.yaml` (5 separate Argo CD `Application`s, no cascade finalizers).
+  - `gitops/environments/local/{monitoring,loki,alloy,kafka-exporter}-values.yaml` (`ClusterIP` only, `local-null` Alertmanager receiver, Grafana admin secret from cluster-local `grafana-admin-credentials`, `2Gi` PVCs for Prometheus/Loki, `2d`/`24h` retention).
+  - `monitoring/{kustomization.yaml,alerts/eventflow-alerts.yaml,servicemonitors/eventflow-servicemonitors.yaml,dashboards/*.json,README.md}` (5 dashboards, 9 alerts, 3 ServiceMonitors).
+  - `scripts/monitoring/{install,status,port-forward,uninstall}.sh`.
+  - Updated `.github/workflows/ci.yml` and `Jenkinsfile` (`compileall` includes `observability`, ShellCheck covers `scripts/monitoring/*.sh`, validates monitoring Kustomize/Argo CD/dashboard JSONs).
+
+## Phase 12 verification results (2026-12-28)
+
+- **Static validation:** `bash -n`, `shellcheck -e SC1091` across all scripts, `helm lint` (with `values-local.yaml` + `gitops/environments/local/values.yaml`), `kubectl kustomize monitoring`, YAML & JSON validation across 5 Argo CD monitoring apps and 5 dashboards → **PASS**.
+- **Frontend:** `npm test` (**12/12 passed**) and `npm run build` (**452ms**) → **PASS**.
+- **Backend:** `manage.py check`, `makemigrations --check --dry-run`, full test suite with real PostgreSQL + Redis + Kafka + 8 new observability tests (**94/94 passed in 6.345s**) → **PASS**.
+- **Docker images built:** `eventflow-backend:phase12-local` (`user=eventflow`, `375.8MB`, rebuilt with `POD_IP`), `eventflow-frontend:phase12-local` (`user=nginx`, `74.1MB`).
+- **Isolated live Phase 12 runtime check (Docker Compose network):** Gunicorn 2-worker `/metrics` aggregated all `6/6` `/api/health/` requests with zero high-cardinality labels; `/metrics` with `X-Forwarded-For` → **`403`**; Nginx `/metrics` → **`404`**; `outbox-relay:9101/metrics` → **`200`**; `notification-worker:9102/metrics` → **`200`**; single-line structured JSON logs verified.
+- **Live Kind monitoring stack (`kind-eventflow / monitoring`):**
+  - Releases deployed: `kps 96.11.1` (rev 2, Grafana `512Mi` limit + `/tmp/dashboards`), `loki 7.8.0`, `alloy 1.17.0`, `kafka-exporter 4.2.0`. **`9/9` Pods Running**, `0` restarts, `ClusterIP` only, `2Gi` PVCs bound for Prometheus and Loki.
+  - **Grafana (`13.4.1`):** healthy, datasources `Prometheus`, `Loki`, `Alertmanager` provisioned, **5/5 EventFlow dashboards loaded** (`30` total with K8s built-ins).
+  - **Prometheus:** `kafka-exporter` **`up=1`**, `kafka_consumergroup_lag{consumergroup="eventflow-notification-workers"}` = **`0`**, `kafka_topic_partitions{topic="notification.events"}` = **`3`**, `kube_horizontalpodautoscaler_status_current_replicas` reports both `backend=1` and `keda-hpa-notification-worker=1`; **9/9 EventFlow alert rules loaded** (`health=ok`, `state=inactive`).
+  - **Alertmanager (`0.35.1`):** healthy with `local-null` receiver.
+  - **Loki (`3.6.21`):** `/ready` `200`, actively ingesting logs from `backend`, `frontend`, `kafka`, `kafka-init`, `migrate`, `notification-worker`, `outbox-relay`, `postgres`, `redis`, `keda-*`.
+  - **Resource usage:** Node `eventflow-control-plane` at `972m` CPU (`8%`), `5545Mi` RAM (`35%`); host retains `~5.7Gi` available RAM. Monitoring pods total `~1080Mi` RAM.
+  - **Existing stack:** Argo CD `eventflow` remains **`Synced` + `Healthy`**, `./scripts/ci/smoke-test.sh` **PASS** (`ede94c7a-c347-457c-b06f-bd0d8a8e846c` delivered).
+- **Pending post-push steps / known local limitations:**
+  - `eventflow` in Kind still runs `f144c6346e50` (managed by Argo CD `selfHeal: true` from `origin/main`), so `ServiceMonitor/eventflow-backend` reports `400` and relay/worker ServiceMonitors await Phase 12 commit/push + `kind load` + updating `gitops/environments/local/values.yaml` + applying `gitops/applications/monitoring.yaml`.
+  - Kind `local-path-provisioner` does not emit `kubelet_volume_stats_used_bytes` (works automatically on CSI/EBS in production).
+  - Grafana Tempo is documented in `monitoring/README.md` but not deployed locally to stay within the host RAM budget.
 
 ## Phase 11 implementation
 

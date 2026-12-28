@@ -56,6 +56,9 @@ class OutboxEvent(models.Model):
     locked_by = models.CharField(max_length=255, blank=True, default="")
     published_at = models.DateTimeField(null=True, blank=True)
     last_error = models.TextField(blank=True, default="")
+    # Optional W3C traceparent header captured at enqueue time for end-to-end
+    # tracing across PostgreSQL -> outbox relay -> Kafka -> notification worker.
+    traceparent = models.CharField(max_length=255, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

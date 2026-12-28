@@ -28,7 +28,7 @@ def create_producer():
     )
 
 
-def publish_notification_event(event, *, topic=None, producer=None):
+def publish_notification_event(event, *, topic=None, producer=None, headers=None):
     event = deserialize_notification_event(serialize_notification_event(event))
     target_topic = topic or settings.KAFKA_NOTIFICATION_TOPIC
     owned = producer is None
@@ -36,11 +36,15 @@ def publish_notification_event(event, *, topic=None, producer=None):
     try:
         if client is None:
             client = create_producer()
-        metadata = client.send(
-            target_topic,
-            key=event["tenant_id"],
-            value=event,
-        ).get(timeout=settings.KAFKA_DELIVERY_TIMEOUT_SECONDS)
+        send_kwargs = {
+            "key": event["tenant_id"],
+            "value": event,
+        }
+        if headers:
+            send_kwargs["headers"] = headers
+        metadata = client.send(target_topic, **send_kwargs).get(
+            timeout=settings.KAFKA_DELIVERY_TIMEOUT_SECONDS
+        )
         client.flush(timeout=settings.KAFKA_DELIVERY_TIMEOUT_SECONDS)
         logger.info(
             "Published notification event",

@@ -9,6 +9,8 @@ from kafka.errors import KafkaError
 from notifications.email_providers import PermanentEmailDeliveryError, get_email_provider
 from notifications.outbox import default_worker_id
 from notifications.worker import process_due_retries, run_worker_loop
+from observability.metrics import start_metrics_http_server
+from observability.tracing import init_tracing
 
 
 class Command(BaseCommand):
@@ -88,6 +90,7 @@ class Command(BaseCommand):
             raise CommandError(str(error)) from error
 
         worker_id = options["worker_id"] or default_worker_id()
+        init_tracing(service_name="eventflow-notification-worker")
         if options["once"]:
             if options["mode"] != "retry":
                 raise CommandError("--once is only supported with --mode retry.")
@@ -108,6 +111,7 @@ class Command(BaseCommand):
             )
             return
 
+        start_metrics_http_server(settings.NOTIFICATION_WORKER_METRICS_PORT)
         stop_event = Event()
         previous_handlers = {}
 

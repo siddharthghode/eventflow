@@ -487,10 +487,42 @@ kubectl --context kind-eventflow -n eventflow patch cm eventflow-config \
 
 ---
 
-## 17. Future phases (not implemented yet)
+## 17. Observability commands (Phase 12 — Prometheus, Grafana, Loki, Alloy, Alertmanager)
+
+See [monitoring/README.md](../monitoring/README.md) for concepts, PromQL/LogQL queries, alert thresholds, resource budgets, and Grafana Tempo tracing architecture.
+
+```bash
+# Install or upgrade the lightweight monitoring stack in namespace "monitoring"
+./scripts/monitoring/install.sh
+
+# Check pods, services, PVCs, ServiceMonitors, PrometheusRules, dashboards, and resource usage
+./scripts/monitoring/status.sh
+
+# Forward monitoring UIs locally (ClusterIP only — never exposed publicly)
+./scripts/monitoring/port-forward.sh grafana        # http://127.0.0.1:3000
+./scripts/monitoring/port-forward.sh prometheus     # http://127.0.0.1:9090
+./scripts/monitoring/port-forward.sh alertmanager   # http://127.0.0.1:9093
+./scripts/monitoring/port-forward.sh loki           # http://127.0.0.1:3100
+
+# Retrieve the locally generated Grafana admin password
+kubectl --context kind-eventflow -n monitoring get secret grafana-admin-credentials \
+  -o jsonpath='{.data.admin-password}' | base64 -d; echo
+
+# Validate monitoring Kustomize manifests & Argo CD Applications locally
+kubectl kustomize monitoring >/dev/null
+
+# Activate monitoring via Argo CD (after pushing Phase 12 to origin/main)
+kubectl --context kind-eventflow apply -f gitops/applications/monitoring.yaml
+
+# Uninstall monitoring safely (retains PVCs and leaves EventFlow untouched)
+./scripts/monitoring/uninstall.sh
+```
+
+---
+
+## 18. Future phases (not implemented yet)
 
 Sections to populate as phases are completed:
 
-- **Phase 12 — Observability:** Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry.
 - **Phase 13–14 — Terraform & AWS:** VPC, EKS, ECR, RDS, ElastiCache, MSK, IRSA, Secrets Manager.
 - **Phase 15 — Load testing:** Locust and Karpenter commands.

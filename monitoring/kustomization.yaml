@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: monitoring
+
+resources:
+  - servicemonitors/eventflow-servicemonitors.yaml
+  - alerts/eventflow-alerts.yaml
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: eventflow-monitoring
+
+configMapGenerator:
+  - name: eventflow-dashboard-overview
+    files:
+      - eventflow-overview.json=dashboards/eventflow-overview.json
+  - name: eventflow-dashboard-notifications
+    files:
+      - eventflow-notifications.json=dashboards/notification-processing.json
+  - name: eventflow-dashboard-kafka-workers
+    files:
+      - eventflow-kafka-workers.json=dashboards/kafka-workers.json
+  - name: eventflow-dashboard-k8s-infra
+    files:
+      - eventflow-k8s-infra.json=dashboards/kubernetes-infra.json
+  - name: eventflow-dashboard-postgres-redis
+    files:
+      - eventflow-postgres-redis.json=dashboards/postgres-redis.json

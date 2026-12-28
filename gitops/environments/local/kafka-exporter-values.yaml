@@ -1,0 +1,25 @@
+# Minimal Kafka exporter for consumer-group lag metrics (KEDA has --enable-prometheus-metrics=false).
+# Chart: prometheus-community/prometheus-kafka-exporter 4.2.0 (namespace: monitoring)
+
+replicaCount: 1
+
+kafkaServer:
+  - kafka.eventflow.svc.cluster.local:9092
+
+kafkaLabels:
+  cluster: eventflow-local
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 24Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+prometheus:
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    interval: 30s
+    scrapeTimeout: 10s

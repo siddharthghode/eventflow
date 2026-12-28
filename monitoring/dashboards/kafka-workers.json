@@ -1,0 +1,91 @@
+{
+  "uid": "eventflow-kafka-workers",
+  "title": "EventFlow — Kafka & Workers",
+  "tags": ["eventflow", "kafka", "workers", "keda"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total Kafka Consumer Lag",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(kafka_consumergroup_lag{consumergroup=\"eventflow-notification-workers\"})", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 10 }, { "color": "red", "value": 50 }] } }, "overrides": [] }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Worker Replicas (KEDA)",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "max(kube_deployment_status_replicas_ready{namespace=\"eventflow\", deployment=\"notification-worker\"})", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Kafka Publish Failures (1h)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(increase(eventflow_kafka_publish_failures_total[1h])) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Invalid Events (1h)",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(increase(eventflow_worker_invalid_events_total[1h])) or vector(0)", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Kafka Consumer Lag by Partition",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum by (topic, partition) (kafka_consumergroup_lag{consumergroup=\"eventflow-notification-workers\"})", "legendFormat": "{{topic}} p{{partition}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Worker Events Processed / sec",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum by (mode, outcome) (rate(eventflow_worker_processed_total[5m]))", "legendFormat": "{{mode}} — {{outcome}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "ops" }, "overrides": [] }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Worker Processing Latency (avg vs p95)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(rate(eventflow_worker_processing_duration_seconds_sum[5m])) / clamp_min(sum(rate(eventflow_worker_processing_duration_seconds_count[5m])), 0.001)", "legendFormat": "avg", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(eventflow_worker_processing_duration_seconds_bucket[5m])))", "legendFormat": "p95", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Retries & Stale Recoveries / min",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "60 * sum(rate(eventflow_worker_retries_total[5m]))", "legendFormat": "worker retries/min", "refId": "A" },
+        { "expr": "60 * sum(rate(eventflow_worker_recovered_total[5m]))", "legendFormat": "stale deliveries recovered/min", "refId": "B" },
+        { "expr": "60 * sum(rate(eventflow_outbox_recovered_total[5m]))", "legendFormat": "stale outbox recovered/min", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] }
+    }
+  ]
+}
