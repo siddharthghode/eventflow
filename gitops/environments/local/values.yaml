@@ -1,0 +1,53 @@
+# Declarative GitOps overrides for the local Kind cluster.
+# Argo CD merges this file on top of infrastructure/helm/eventflow/values-local.yaml.
+# NEVER store secrets, passwords, API keys, or kubeconfigs here.
+#
+# Image strategy (local Kind, zero registry cost):
+#   1. Build immutable commit-SHA images locally (./scripts/docker/build.sh).
+#   2. Load them into Kind (./scripts/docker/load-images.sh).
+#   3. Update the explicit tags below + EVENTFLOW_DEPLOYED_COMMIT, commit, and push to main.
+#   4. Argo CD detects the Git change and reconciles EventFlow automatically.
+
+config:
+  EVENTFLOW_DEPLOYED_COMMIT: "f144c6346e50"
+  EMAIL_PROVIDER: "console"
+  DJANGO_DEBUG: "false"
+  NOTIFICATION_RATE_LIMIT: "60"
+
+backend:
+  image:
+    repository: eventflow-backend
+    tag: "f144c6346e50"
+    pullPolicy: IfNotPresent
+
+outboxRelay:
+  image:
+    repository: eventflow-backend
+    tag: "f144c6346e50"
+    pullPolicy: IfNotPresent
+
+notificationWorker:
+  image:
+    repository: eventflow-backend
+    tag: "f144c6346e50"
+    pullPolicy: IfNotPresent
+
+frontend:
+  image:
+    repository: eventflow-frontend
+    tag: "f144c6346e50"
+    pullPolicy: IfNotPresent
+
+autoscaling:
+  backend:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+  notificationWorker:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 3
+    lagThreshold: "10"
+    pollingInterval: 15
+    cooldownPeriod: 60

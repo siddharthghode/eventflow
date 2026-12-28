@@ -2,7 +2,9 @@
 
 This guide explains EventFlow's Phase 10 CI/CD setup. All commands are also kept in the single permanent command reference in [commands.md](commands.md).
 
-## 1. CI vs. CD
+> **Phase 11 update (GitOps authority):** **Argo CD** is now the authoritative deployment controller ([gitops/README.md](../gitops/README.md)). In [Jenkinsfile](../Jenkinsfile), direct Helm deployment is disabled by default (`MANUAL_HELM_OVERRIDE=false`) and replaced with a `GitOps Handoff` stage plus GitOps YAML/multi-values Helm validation so Jenkins and Argo CD never overwrite each other. Use `MANUAL_HELM_OVERRIDE=true` only for break-glass troubleshooting while Argo CD auto-sync is paused.
+
+## 1. CI vs. CD vs. GitOps
 
 - **Continuous Integration (CI):** Automatically validates every push and pull request before code is merged — syntax checks, migrations, tests, frontend build, Docker Compose validation, Helm lint/template, and Docker image builds. Handled by **GitHub Actions** ([.github/workflows/ci.yml](../.github/workflows/ci.yml)).
 - **Continuous Delivery (CD):** Packages verified commits into **immutable commit-SHA Docker images**, waits for **explicit human approval**, deploys them to the target cluster with Helm, verifies rollout readiness, and runs smoke tests. Handled locally by **Jenkins** ([Jenkinsfile](../Jenkinsfile)).

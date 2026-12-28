@@ -1,0 +1,46 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: eventflow
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: eventflow
+  # Intentionally omit resources-finalizer.argocd.argoproj.io so deleting this
+  # Application object does NOT cascade-delete EventFlow workloads or PVCs.
+spec:
+  project: default
+  # Multi-source keeps chart values local to the Helm directory while reading
+  # environment overrides from gitops/environments/local/values.yaml without
+  # relying on insecure ../ path traversal.
+  sources:
+    - repoURL: https://github.com/siddharthghode/eventflow.git
+      targetRevision: main
+      path: infrastructure/helm/eventflow
+      helm:
+        releaseName: eventflow
+        valueFiles:
+          - values-local.yaml
+          - $values/gitops/environments/local/values.yaml
+    - repoURL: https://github.com/siddharthghode/eventflow.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: eventflow
+  syncPolicy:
+    automated:
+      # Safe pruning: stateless resources are pruned, while StatefulSets
+      # (postgres, kafka) carry argocd.argoproj.io/sync-options: Prune=false,Delete=false.
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - RespectIgnoreDifferences=true
+      - PrunePropagationPolicy=foreground
+      - PruneLast=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m

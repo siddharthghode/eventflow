@@ -2,9 +2,28 @@
 
 ## Current position
 
-- **Current phase:** Phase 10 — CI/CD (GitHub Actions and Jenkins).
-- **Last verified completed phases:** Phases 0–9 completed and committed (`f144c63` for Phase 9).
-- **Phase 10 status:** Implemented and locally validated (uncommitted for developer review). Live GitHub-hosted Actions execution and live Jenkins controller execution require pushing to GitHub and starting `cicd/jenkins/compose.yaml` respectively.
+- **Current phase:** Phase 11 — Argo CD and GitOps.
+- **Last verified completed phases:** Phases 0–10 completed and committed (`a0d1f9f` for Phase 10 ShellCheck fix; GitHub Actions run `5224607...` **PASSED** in `1m4s`).
+- **Phase 11 status:** Implemented and verified live on `kind-eventflow` (uncommitted for developer review). Argo CD `v3.6.7` (`argo/argo-cd 10.20.14`) installed in `argocd`, `eventflow` Application verified **`Synced` + `Healthy`**, self-healing (`30 → 99 → 30`), declarative reconciliation (`30 → 45 → 30`), PVC UIDs & `523` DB rows preserved, HPA/KEDA compatible, and post-sync smoke test **PASS**.
+
+## Phase 11 implementation
+
+- **Argo CD lifecycle scripts (`scripts/gitops/`):** `install-argocd.sh` (pinned chart `10.20.14`, `ClusterIP` only), `status-argocd.sh`, `port-forward-argocd.sh` (`https://127.0.0.1:8082`), `uninstall-argocd.sh` (`--cascade=orphan`, preserves EventFlow namespace/PVCs/data).
+- **GitOps config (`gitops/`):** multi-source `gitops/applications/eventflow.yaml` (no cascade finalizer, `prune: true`, `selfHeal: true`), `gitops/environments/local/values.yaml` (explicit immutable SHA tag `f144c6346e50`, zero secrets), and `gitops/README.md`.
+- **StatefulSet protection:** Added `argocd.argoproj.io/sync-options: Prune=false,Delete=false` to `StatefulSet/postgres` and `StatefulSet/kafka` only (Services remain normal).
+- **Conflict avoidance (`Jenkinsfile`):** Replaced default direct deploy with `GitOps Handoff`; direct Helm deploy is gated behind break-glass `MANUAL_HELM_OVERRIDE` (default `false`) plus GitOps YAML/multi-values Helm validation.
+- **GitHub Actions (`.github/workflows/ci.yml`):** Extended `infra-validation` to validate `scripts/gitops/*.sh`, Argo CD `Application` YAML, `gitops/environments/local/values.yaml` (rejecting `:latest`), multi-values `helm lint`/`helm template`, and StatefulSet `Prune=false,Delete=false` annotations. No cluster credentials exposed.
+
+## Phase 11 verification results (2026-12-28)
+
+- **Local validation:** `bash -n`, `shellcheck -e SC1091` across all scripts (including `scripts/gitops/*.sh`), YAML checks, `helm lint` + `helm template` with `-f values-local.yaml -f gitops/environments/local/values.yaml`, exact count `2` of `Prune=false,Delete=false` annotations (`postgres`, `kafka`) → **PASS**.
+- **Argo CD installation:** `argo/argo-cd 10.20.14` (`v3.6.7`), `7/7` Pods `1/1 Running` (`0` restarts), `ClusterIP` only, `3` `argoproj.io` CRDs registered.
+- **Live sync & health** (temporary verification Application targeting `origin/main` `a0d1f9f` with `f144c6346e50` Helm parameters, because Phase 11 is not yet pushed to GitHub): **`Synced` + `Healthy`** in `12s`; HPA (`cpu: 3%/70%`, `1–3`, `1`) and KEDA `ScaledObject` (`READY=True`, `0/10 avg`, `1–3`, `1`) unaffected.
+- **Self-healing test:** Manual `kubectl patch` of `eventflow-config` `NOTIFICATION_SUMMARY_CACHE_TTL` `30 → 99` triggered `OutOfSync` and **automatically reverted to `30` (`Synced`) in ~3s**.
+- **Reconciliation test:** Declarative parameter update `30 → 45` reconciled (`Synced`) in ~3s, then restored back to `30`.
+- **Data & PVC preservation:** `kafka-data-kafka-0` (`8decfb91-...`) and `postgres-data-postgres-0` (`11e65288-...`) UIDs identical before and after sync; all `523` DB rows intact.
+- **Smoke test (`./scripts/ci/smoke-test.sh`):** **PASS** (`f8c4894c-5fd6-4983-aab6-091658ddd28d` delivered).
+- **Pending post-push step:** Once Phase 11 is committed and pushed to `origin/main`, apply `gitops/applications/eventflow.yaml` to switch the live Application to the multi-source `$values/gitops/environments/local/values.yaml` definition.
 
 ## Phase 10 implementation
 
@@ -88,4 +107,4 @@
 
 ## Next task
 
-Developer review of Phase 10 (and optional manual Jenkins UI + GitHub Actions run). Do not begin Phase 11 (Argo CD / GitOps) without approval.
+Developer review of Phase 11 (commit/push to `origin/main`, then apply `gitops/applications/eventflow.yaml`). Do not begin Phase 12 (Observability) without approval.

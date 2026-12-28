@@ -455,11 +455,42 @@ docker exec eventflow-jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 
 ---
 
-## 16. Future phases (not implemented yet)
+## 16. GitOps commands (Phase 11 — Argo CD)
+
+See [gitops/README.md](../gitops/README.md) for CI vs. CD vs. GitOps, managed resources, safe pruning, image update workflow, and troubleshooting.
+
+```bash
+# Install Argo CD (pinned chart 10.20.14 / v3.6.7, ClusterIP only)
+./scripts/gitops/install-argocd.sh
+
+# Check Argo CD pods, CRDs, and EventFlow sync/health
+./scripts/gitops/status-argocd.sh
+
+# Forward Argo CD UI locally over HTTPS (never exposed publicly)
+./scripts/gitops/port-forward-argocd.sh   # https://127.0.0.1:8082
+
+# Retrieve initial admin password locally
+kubectl --context kind-eventflow -n argocd get secret argocd-initial-admin-secret \
+  -o jsonpath='{.data.password}' | base64 -d; echo
+
+# Apply the GitOps Application (after pushing gitops/ to origin/main)
+kubectl --context kind-eventflow apply -f gitops/applications/eventflow.yaml
+
+# Trigger/verify self-healing on a non-destructive ConfigMap field
+kubectl --context kind-eventflow -n eventflow patch cm eventflow-config \
+  --type merge -p '{"data":{"NOTIFICATION_SUMMARY_CACHE_TTL":"99"}}'
+./scripts/gitops/status-argocd.sh
+
+# Uninstall Argo CD safely (keeps EventFlow namespace, PVCs, PostgreSQL, Kafka)
+./scripts/gitops/uninstall-argocd.sh
+```
+
+---
+
+## 17. Future phases (not implemented yet)
 
 Sections to populate as phases are completed:
 
-- **Phase 11 — GitOps:** Argo CD installation and Application sync commands.
 - **Phase 12 — Observability:** Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry.
 - **Phase 13–14 — Terraform & AWS:** VPC, EKS, ECR, RDS, ElastiCache, MSK, IRSA, Secrets Manager.
 - **Phase 15 — Load testing:** Locust and Karpenter commands.

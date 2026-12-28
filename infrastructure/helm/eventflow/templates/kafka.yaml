@@ -21,6 +21,8 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "kafka" "context" .) | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   serviceName: kafka
   replicas: 1

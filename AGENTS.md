@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 10 — CI/CD (GitHub Actions and Jenkins).
-- Last verified completed phases: Phases 0–9 completed and committed (`f144c63` for Phase 9).
+- Current phase: Phase 11 — Argo CD and GitOps.
+- Last verified completed phases: Phases 0–10 completed and committed (`a0d1f9f`, GitHub Actions CI passed).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -296,6 +296,7 @@ eventflow/
 - Create Argo CD application manifests.
 - Connect the Git repository.
 - Implement automated synchronization and drift detection.
+- **Verified in this repository (2026-12-28):** `scripts/gitops/{install,status,port-forward,uninstall}-argocd.sh`, `gitops/{applications/eventflow.yaml,environments/local/values.yaml,README.md}`, `Prune=false,Delete=false` annotations on `StatefulSet/postgres` and `StatefulSet/kafka`, Jenkins direct deploy disabled by default (`MANUAL_HELM_OVERRIDE=false`), GitHub Actions GitOps validation. Live Kind verification: Argo CD `v3.6.7` (`10.20.14`, `7/7` Pods `1/1 Running`), `eventflow` Application **`Synced` + `Healthy`**, self-healing (`30 → 99 → 30` in ~3s), reconciliation (`30 → 45 → 30`), PVC UIDs & `523` DB rows preserved, HPA/KEDA compatible, smoke test **PASS**. Live test used `origin/main` (`a0d1f9f`) with `f144c6346e50` Helm params until Phase 11 is pushed to GitHub. Ready for developer review.
 
 ### Phase 12 — Observability
 
@@ -414,14 +415,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 10 — CI/CD (GitHub Actions and Jenkins).
+Current phase: Phase 11 — Argo CD and GitOps.
 
-Last verified completed phases: Phases 0–9 completed and committed (`f144c63` for Phase 9).
+Last verified completed phases: Phases 0–10 completed and committed (`a0d1f9f`, GitHub Actions run `5224607...` passed in `1m4s`).
 
-Phase 10 status: GitHub Actions workflow `.github/workflows/ci.yml`, declarative `Jenkinsfile`, isolated local Jenkins Compose setup (`cicd/jenkins/`), reusable `scripts/ci/smoke-test.sh`, immutable commit-SHA Helm deployment (`EVENTFLOW_DEPLOYED_COMMIT`), and `docs/cicd.md` are implemented and locally verified (2026-12-28). Live GitHub-hosted Actions execution and live Jenkins controller UI execution require pushing to GitHub and starting `cicd/jenkins/compose.yaml` respectively.
+Phase 11 status: Argo CD (`v3.6.7` / chart `10.20.14`), lifecycle scripts (`scripts/gitops/`), multi-source GitOps manifests (`gitops/`), StatefulSet prune/delete protection, Jenkins `MANUAL_HELM_OVERRIDE=false` handoff, and GitHub Actions GitOps validation are implemented and verified live on `kind-eventflow` (2026-12-28).
 
-Verified (2026-12-28): YAML syntax checks, `docker compose -f cicd/jenkins/compose.yaml config --quiet`, pinned `kubectl v1.37.4`/`helm v4.3.0`/`kind v0.33.0` download URLs (HTTP `206`), `bash -n` and `shellcheck -e SC1091,SC2034` on all scripts, immutable SHA Docker builds (`eventflow-backend:f144c6346e50`, `eventflow-frontend:f144c6346e50`, non-root users verified), `helm lint`/`helm template` with SHA overrides, `kind load docker-image`, Helm upgrade to rev 4 (`EVENTFLOW_DEPLOYED_COMMIT=f144c6346e50`), and `./scripts/ci/smoke-test.sh` (**PASS**). No Argo CD, Terraform, EKS, AWS, or public registry pushes were introduced.
+Verified (2026-12-28): `bash -n`, `shellcheck -e SC1091` across all scripts, YAML validation, `helm lint` + `helm template` with `values-local.yaml` + `gitops/environments/local/values.yaml`, Argo CD `7/7` Pods Running (`ClusterIP` only), `eventflow` Application **`Synced` + `Healthy`**, self-healing (`30 → 99 → 30`), reconciliation (`30 → 45 → 30`), PVC UIDs intact (`kafka-data-kafka-0`, `postgres-data-postgres-0`), `523` DB rows intact, HPA/KEDA unaffected, and `./scripts/ci/smoke-test.sh` (**PASS**). Note: live sync ran against `origin/main` (`a0d1f9f`) with `f144c6346e50` Helm parameters; once Phase 11 is pushed, apply `gitops/applications/eventflow.yaml` to activate multi-source `$values/gitops/environments/local/values.yaml`. No Terraform, AWS, Prometheus, or Grafana were introduced.
 
-Do not begin Phase 11 until the developer reviews and approves Phase 10.
+Do not begin Phase 12 until the developer reviews and approves Phase 11.
 
-Next task: developer review of Phase 10 (plus optional manual GitHub Actions and Jenkins UI execution).
+Next task: developer review of Phase 11 (commit/push and apply `gitops/applications/eventflow.yaml`).

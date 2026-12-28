@@ -15,14 +15,14 @@ pipeline {
 
     parameters {
         booleanParam(
-            name: 'DEPLOY_TO_KIND',
-            defaultValue: true,
-            description: 'Build immutable commit-SHA images and request approval to deploy to local Kind.'
+            name: 'MANUAL_HELM_OVERRIDE',
+            defaultValue: false,
+            description: 'Break-glass ONLY: run direct Helm deploy (Argo CD is authoritative; pause Argo CD auto-sync before enabling).'
         )
         string(
             name: 'KUBE_CONTEXT',
             defaultValue: 'kind-eventflow',
-            description: 'Target kubectl/Helm context (must match your local Kind cluster).'
+            description: 'Target kubectl/Helm context (used only when MANUAL_HELM_OVERRIDE=true).'
         )
         string(
             name: 'TARGET_NAMESPACE',
@@ -37,7 +37,7 @@ pipeline {
         booleanParam(
             name: 'RUN_SMOKE_TESTS',
             defaultValue: true,
-            description: 'Run post-deploy readiness and end-to-end console-provider smoke tests.'
+            description: 'Run post-deploy smoke tests when MANUAL_HELM_OVERRIDE=true.'
         )
     }
 
@@ -46,6 +46,8 @@ pipeline {
         FRONTEND_REPO  = 'eventflow-frontend'
         HELM_CHART_DIR = 'infrastructure/helm/eventflow'
         HELM_VALUES    = 'infrastructure/helm/eventflow/values-local.yaml'
+        GITOPS_VALUES  = 'gitops/environments/local/values.yaml'
+        GITOPS_APP     = 'gitops/applications/eventflow.yaml'
         CI_NETWORK     = "eventflow-ci-${BUILD_NUMBER}"
     }
 
@@ -171,14 +173,15 @@ pipeline {
             }
         }
 
-        stage('Helm Lint and Template Validation') {
+        stage('Helm Lint and GitOps Validation') {
             steps {
                 sh '''
                     set -euo pipefail
-                    helm lint "$HELM_CHART_DIR" -f "$HELM_VALUES"
+                    helm lint "$HELM_CHART_DIR" -f "$HELM_VALUES" -f "$GITOPS_VALUES"
                     helm template "$HELM_RELEASE" "$HELM_CHART_DIR" \
                         --namespace "$TARGET_NAMESPACE" \
                         -f "$HELM_VALUES" \
+                        -f "$GITOPS_VALUES" \
                         --set backend.image.tag="$IMAGE_TAG" \
                         --set outboxRelay.image.tag="$IMAGE_TAG" \
                         --set notificationWorker.image.tag="$IMAGE_TAG" \
@@ -187,19 +190,30 @@ pipeline {
                         > /tmp/eventflow-jenkins-rendered.yaml
                     grep -q "$BACKEND_IMAGE" /tmp/eventflow-jenkins-rendered.yaml
                     grep -q "$FRONTEND_IMAGE" /tmp/eventflow-jenkins-rendered.yaml
+                    python3 -c 'import yaml; d=yaml.safe_load(open("gitops/applications/eventflow.yaml")); assert d["kind"]=="Application"; print("Argo CD Application YAML OK")'
                 '''
+            }
+        }
+
+        stage('GitOps Handoff') {
+            when {
+                expression { return !params.MANUAL_HELM_OVERRIDE }
+            }
+            steps {
+                echo "Argo CD is the authoritative deployment controller (direct Helm deploy skipped)."
+                echo "To roll out ${env.IMAGE_TAG}: load images into Kind (./scripts/docker/load-images.sh), update ${env.GITOPS_VALUES}, commit, and push to main."
             }
         }
 
         stage('Deployment Approval') {
             when {
-                expression { return params.DEPLOY_TO_KIND }
+                expression { return params.MANUAL_HELM_OVERRIDE }
             }
             steps {
                 timeout(time: 30, unit: 'MINUTES') {
                     input(
-                        message: "Deploy EventFlow (${env.IMAGE_TAG}) to ${params.KUBE_CONTEXT}/${params.TARGET_NAMESPACE}?",
-                        ok: 'Approve Deployment'
+                        message: "BREAK-GLASS: Deploy EventFlow (${env.IMAGE_TAG}) directly to ${params.KUBE_CONTEXT}/${params.TARGET_NAMESPACE}? Confirm Argo CD auto-sync is paused.",
+                        ok: 'Approve Break-Glass Deploy'
                     )
                 }
             }
@@ -207,7 +221,7 @@ pipeline {
 
         stage('Deploy to Kind') {
             when {
-                expression { return params.DEPLOY_TO_KIND }
+                expression { return params.MANUAL_HELM_OVERRIDE }
             }
             steps {
                 sh '''
@@ -238,7 +252,7 @@ pipeline {
 
         stage('Kubernetes Rollout Checks') {
             when {
-                expression { return params.DEPLOY_TO_KIND }
+                expression { return params.MANUAL_HELM_OVERRIDE }
             }
             steps {
                 sh '''
@@ -255,7 +269,7 @@ pipeline {
 
         stage('Smoke Tests') {
             when {
-                expression { return params.DEPLOY_TO_KIND && params.RUN_SMOKE_TESTS }
+                expression { return params.MANUAL_HELM_OVERRIDE && params.RUN_SMOKE_TESTS }
             }
             steps {
                 sh '''

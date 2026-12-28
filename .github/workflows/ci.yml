@@ -126,21 +126,46 @@ jobs:
         run: |
           bash -n scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh
           shellcheck -e SC1091 scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh
+
+      - name: Validate Argo CD Application and GitOps values
+        run: |
+          python3 - <<'PY'
+          import yaml
+          with open("gitops/applications/eventflow.yaml", "r", encoding="utf-8") as f:
+              app = yaml.safe_load(f)
+          assert app["apiVersion"] == "argoproj.io/v1alpha1"
+          assert app["kind"] == "Application"
+          assert app["metadata"]["name"] == "eventflow"
+          assert app["metadata"]["namespace"] == "argocd"
+          assert "resources-finalizer.argocd.argoproj.io" not in app["metadata"].get("finalizers", [])
+          assert len(app["spec"]["sources"]) == 2
+          assert app["spec"]["destination"]["namespace"] == "eventflow"
+          with open("gitops/environments/local/values.yaml", "r", encoding="utf-8") as f:
+              vals = yaml.safe_load(f)
+          assert isinstance(vals, dict)
+          for svc in ("backend", "outboxRelay", "notificationWorker", "frontend"):
+              tag = vals[svc]["image"]["tag"]
+              assert tag and tag != "latest", f"Invalid tag for {svc}: {tag}"
+          print("GitOps Application and environment values OK")
+          PY
 
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
 
-      - name: Validate Helm chart and render templates with immutable SHA tag
+      - name: Validate Helm chart and render templates with GitOps and SHA overrides
         run: |
           SHORT_SHA="${GITHUB_SHA::12}"
-          helm lint infrastructure/helm/eventflow -f infrastructure/helm/eventflow/values-local.yaml
+          helm lint infrastructure/helm/eventflow \
+            -f infrastructure/helm/eventflow/values-local.yaml \
+            -f gitops/environments/local/values.yaml
           helm template eventflow infrastructure/helm/eventflow \
             --namespace eventflow \
             -f infrastructure/helm/eventflow/values-local.yaml \
+            -f gitops/environments/local/values.yaml \
             --set backend.image.tag="${SHORT_SHA}" \
             --set outboxRelay.image.tag="${SHORT_SHA}" \
             --set notificationWorker.image.tag="${SHORT_SHA}" \
@@ -148,6 +173,7 @@ jobs:
             --set-string config.EVENTFLOW_DEPLOYED_COMMIT="${SHORT_SHA}" \
             > /tmp/eventflow-rendered.yaml
           test -s /tmp/eventflow-rendered.yaml
+          grep -q "argocd.argoproj.io/sync-options: Prune=false,Delete=false" /tmp/eventflow-rendered.yaml
 
       - name: Validate Kustomize base manifests
         run: kubectl kustomize infrastructure/kubernetes/base > /dev/null
