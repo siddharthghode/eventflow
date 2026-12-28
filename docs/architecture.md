@@ -70,7 +70,7 @@ If Kafka producer initialization itself fails, claimed rows are immediately rele
 - Defaults (configurable via `backend/.env`): `OUTBOX_BATCH_SIZE=25`, `OUTBOX_POLL_INTERVAL_SECONDS=1.0`, `OUTBOX_MAX_ATTEMPTS=5`, `OUTBOX_BACKOFF_BASE_SECONDS=2.0`, `OUTBOX_BACKOFF_MAX_SECONDS=60.0`, `OUTBOX_BACKOFF_JITTER_SECONDS=0.5`, `OUTBOX_LOCK_TIMEOUT_SECONDS=60.0`.
 - Transient publish errors reschedule `status=pending` with exponential backoff `min(base * 2^(attempts - 1), max) + uniform(0, jitter)`.
 - Exhausting `OUTBOX_MAX_ATTEMPTS` or hitting a permanent schema `EventValidationError` moves the event to `status=failed`.
-- No Kafka dead-letter topic is introduced in Phase 5. Operators inspect and manually requeue failed events with `manage.py manage_outbox`. Manual requeue resets `status=pending` and `attempts=0` while preserving `id` / `payload["event_id"]`.
+- No Kafka dead-letter topic is implemented yet. Operators inspect and manually requeue failed outbox events with `manage.py manage_outbox`; manual requeue resets `status=pending` and `attempts=0` while preserving `id` / `payload["event_id"]`.
 
 ### At-least-once delivery and duplicates
 
@@ -78,7 +78,7 @@ This design provides **at-least-once publishing**, **not** exactly-once end-to-e
 - Kafka acknowledges an event, but the relay crashes or PostgreSQL fails before marking the row `published`. After `OUTBOX_LOCK_TIMEOUT_SECONDS`, recovery republishes the event with the same `event_id`.
 - A relay pauses past its lock timeout, another relay reclaims and publishes the row, and the first relay finishes its in-flight send.
 
-Because `event_id` stays constant across all retries, Phase 6 notification workers must be idempotent and deduplicate on `event_id`.
+Because `event_id` stays constant across all retries, notification workers are idempotent and deduplicate on `event_id` via `NotificationDelivery`.
 
 ## Summary endpoint and cache
 
@@ -174,7 +174,7 @@ EVENTFLOW_REDIS_INTEGRATION=1 REDIS_URL=redis://127.0.0.1:6379/15 \
 
 ## Deployment direction
 
-Local development uses Django, PostgreSQL, and Redis/Valkey as separate services. Docker Compose is a later phase. Kubernetes and Helm, followed by Terraform-managed AWS services such as RDS and ElastiCache, remain future work. Credentials should later come from workload secrets, not source files or Redis.
+Local development supports direct host processes (Django, PostgreSQL, Redis/Valkey, Kafka), full containerized execution via Docker Compose (Phase 7), and local Kubernetes on Kind via Kustomize (Phase 8) or Helm with HPA and KEDA autoscaling (Phase 9). CI/CD, GitOps, observability, and Terraform-managed AWS services (such as EKS, RDS, ElastiCache, and MSK) remain future work. Credentials should come from workload secrets, not source files or Redis.
 
 ## Notification workers, deduplication, and email delivery (Phase 6)
 

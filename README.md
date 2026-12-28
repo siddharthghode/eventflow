@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA) on Kind. Phases 0 through 8 were completed and committed (`91d5182` for Phase 8). See [docs/commands.md](docs/commands.md) for the single permanent command reference.
+**Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA) on Kind, committed as `5d120ec`. Phases 0 through 8 were completed and committed (`91d5182` for Phase 8). See [docs/commands.md](docs/commands.md) for the single permanent command reference.
 
 ## Implemented in Phase 1
 
@@ -25,15 +25,15 @@ Notification records start in `pending`. Creating a notification atomically stor
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** transactional outbox, workers, Docker Compose, Kubernetes, Helm, GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** GitHub Actions, Jenkins, Argo CD, Prometheus, Grafana, Loki, OpenTelemetry, Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
 
 ## Architecture
 
 The Django REST API authenticates a user with JWT or a notification client with a tenant-bound API key. A JWT request to a tenant-scoped endpoint must provide `X-Tenant-ID`; the API checks the user’s membership before querying or writing tenant data. An API key resolves directly to its tenant. PostgreSQL stores users, tenant memberships, API key hashes, and notification requests. Each notification is uniquely keyed by `(tenant, idempotency_key)`.
 
-The Phase 1 request flow stores a notification and returns its initial status. The target asynchronous architecture will add an outbox relay and Kafka workers in later phases. See [docs/architecture.md](docs/architecture.md) for the current and target designs.
+Notification creation atomically stores the `Notification` and an `OutboxEvent` in PostgreSQL inside one transaction. The independent `relay_outbox` process publishes pending events to Kafka, and `run_notification_worker` consumes them with durable deduplication and retries. See [docs/architecture.md](docs/architecture.md) for the full current and target designs.
 
 ## Local prerequisites
 
@@ -42,7 +42,7 @@ The Phase 1 request flow stores a notification and returns its initial status. T
 - Git and a shell.
 - Docker Engine and Docker daemon access for the local Kafka KRaft container.
 
-The inspected environment has Python 3.14.10, PostgreSQL 18.7 tools, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. PostgreSQL tools are installed, but the existing server did not respond in the project environment. Docker is used for the local Kafka broker in Phase 4; no Compose stack is introduced.
+The inspected environment has Python 3.14.10, PostgreSQL 18.7 tools, Node.js v26.15.1, npm 12.2.3, Docker 29.10.1, and Docker Compose v5.8.1. Docker can run the standalone Kafka broker (Phase 4), the full Compose stack (Phase 7), or the local Kind Kubernetes cluster (Phases 8–9).
 
 ## Set up PostgreSQL on Arch Linux
 
@@ -159,7 +159,7 @@ Expected response: `PONG`. Keep the service bound to loopback for local developm
 
 ## Kafka on Arch Linux
 
-Kafka runs in the official Apache image `apache/kafka:4.4.0` using a one-node KRaft configuration. Apache lists this release and image on its [official downloads page](https://kafka.apache.org/downloads/). Docker and Docker daemon access are required; no Compose file is used in this phase. Start, check, and stop the local broker from the repository root:
+Kafka runs in the official Apache image `apache/kafka:4.4.0` using a one-node KRaft configuration. Apache lists this release and image on its [official downloads page](https://kafka.apache.org/downloads/). Docker and Docker daemon access are required. For the standalone Phase 4 local broker (independent of Docker Compose), start, check, and stop it from the repository root:
 
 ```bash
 ./scripts/kafka-local.sh start
@@ -200,37 +200,37 @@ Kafka configuration and outbox relay settings are in `backend/.env.example`.
 
 ## Transactional outbox relay (Phase 5)
 
-Start PostgreSQL and Kafka (`./scripts/kafka-local.sh start`), then from `backend/` using the virtualenv that has `kafka-python` (`venv/bin/python`):
+Start PostgreSQL and Kafka (`./scripts/kafka-local.sh start`), then from `backend/` using `.venv/bin/python`:
 
 ```bash
 # Run the outbox relay (use --once to process a single batch and exit)
-venv/bin/python manage.py relay_outbox
+.venv/bin/python manage.py relay_outbox
 
 # Inspect pending or failed outbox events (no sensitive message content shown)
-venv/bin/python manage.py manage_outbox --status pending
-venv/bin/python manage.py manage_outbox --status failed
+.venv/bin/python manage.py manage_outbox --status pending
+.venv/bin/python manage.py manage_outbox --status failed
 
 # Manually requeue failed events (keeps the same event_id)
-venv/bin/python manage.py manage_outbox --retry-id <outbox-uuid>
-venv/bin/python manage.py manage_outbox --retry-failed --limit 20
+.venv/bin/python manage.py manage_outbox --retry-id <outbox-uuid>
+.venv/bin/python manage.py manage_outbox --retry-failed --limit 20
 ```
 
 See [docs/architecture.md](docs/architecture.md) for the dual-write problem, locking (`SELECT ... FOR UPDATE SKIP LOCKED`), stale claim recovery, retry backoff, and at-least-once delivery guarantees.
 
 ## Notification workers and email delivery (Phase 6)
 
-Run one or more independent worker processes from `backend/` using `venv/bin/python` (which has `kafka-python` and `boto3`):
+Run one or more independent worker processes from `backend/` using `.venv/bin/python`:
 
 ```bash
 # Consume Kafka events and process due retries (default EMAIL_PROVIDER=console)
-venv/bin/python manage.py run_notification_worker
+.venv/bin/python manage.py run_notification_worker
 
 # Optional: run separate consume and retry workers
-venv/bin/python manage.py run_notification_worker --mode consume
-venv/bin/python manage.py run_notification_worker --mode retry
+.venv/bin/python manage.py run_notification_worker --mode consume
+.venv/bin/python manage.py run_notification_worker --mode retry
 
 # Run a single retry/recovery batch and exit
-venv/bin/python manage.py run_notification_worker --mode retry --once
+.venv/bin/python manage.py run_notification_worker --mode retry --once
 ```
 
 Up to 3 consumer workers can actively share the 3 partitions of `notification.events` in the same consumer group (`KAFKA_CONSUMER_GROUP`). Configure `EMAIL_PROVIDER=ses`, `AWS_REGION`, and a verified `SES_FROM_EMAIL` only when sending through Amazon SES via the AWS default credential chain. See [docs/architecture.md](docs/architecture.md) for manual offset commits, durable retries, SES sandbox requirements, and why external email delivery is at-least-once.
@@ -274,9 +274,10 @@ All commands (including Kustomize, Compose, cluster stop/start, logs, load gener
 6. **Phase 5 — Transactional outbox:** completed and committed (`6fe100e`).
 7. **Phase 6 — Workers and reliability:** completed and committed (`5a3de66`).
 8. **Phase 7 — Docker and Compose:** completed and committed (`22875f5`).
-9. **Phase 8 — Kubernetes and Kind:** plain YAML manifests in `infrastructure/kubernetes/base/`, StatefulSets + PVCs (`postgres`, `kafka`), Jobs (`migrate`, `kafka-init`), Deployments (`redis`, `backend`, `outbox-relay`, `notification-worker`, `frontend`), E2E & self-healing verified; ready for developer review.
-10. **Phases 10–12 — CI/CD, GitOps, and observability.**
-11. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
-12. **Phase 15 — Scaling and load testing.**
+9. **Phase 8 — Kubernetes and Kind:** completed and committed (`91d5182`).
+10. **Phase 9 — Helm and autoscaling (HPA + KEDA):** Helm chart in `infrastructure/helm/eventflow/`, `metrics-server`, KEDA Kafka-lag scaling, modular scripts, and `docs/commands.md`; committed (`5d120ec`), awaiting developer review.
+11. **Phases 10–12 — CI/CD, GitOps, and observability.**
+12. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
+13. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 5 until Phase 4 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 10 until Phase 9 has been reviewed and approved.

@@ -5,7 +5,7 @@
 - **Current phase:** Phase 9 — Helm chart and autoscaling (HPA + KEDA).
 - **Last verified completed phases:** Phases 0–8 completed and committed (`91d5182` for Phase 8).
 - **Phase 9 status:** Implemented and verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`). Kustomize manifests under `infrastructure/kubernetes/base/` are retained intact; Helm (`infrastructure/helm/eventflow/`) is now the recommended deployment method. Ready for developer review.
-- **Git:** No commit or push was made for Phase 9 (or prior uncommitted `scripts/k8s-local.sh` / `scripts/k8s-metrics.sh` edits).
+- **Git:** Phase 9 is committed and pushed as `5d120ec` on `origin/main`.
 
 ## Phase 9 implementation
 
@@ -29,7 +29,9 @@
 - `helm template`: rendered `1146` lines cleanly.
 - `bash -n` and `shellcheck -e SC1091` across all scripts: passed with zero warnings/errors.
 - Frontend tests (`cd frontend && npm test`): **12/12 passed**.
-- Backend unit tests (`config.settings.testing` on host): **blocked by host Postgres permissions** (`permission denied to create database`; 86 tests found, not executed).
+- Backend full test suite via Docker Compose (unit + real Postgres, Redis, and Kafka integration): **86/86 passed** (`5.618s`). `manage.py check` reported no issues and `manage.py makemigrations --check --dry-run` reported no pending migrations. Both `backend/.venv` and `backend/venv` were synced to `backend/requirements.txt`.
+- Backend unit tests (`config.settings.testing` on host): **blocked by host Postgres permissions** (`permission denied to create database` when using the local host Postgres role).
+- Local Kind cluster check (2026-12-28): `kind-eventflow` is currently absent (`No kind clusters found`, empty `~/.kube/config`). Re-run cluster creation, image loading, `k8s-metrics.sh install`, `install-keda.sh`, and `helm/install.sh` when testing live Kubernetes again.
 - `metrics-server v0.9.2` verified: `kubectl top nodes` and `kubectl top pods -n eventflow` report real CPU/RAM metrics.
 - `kedacore/keda 2.21.2` installed in `keda` namespace: all 3 KEDA pods `1/1 Running`, all 6 `keda.sh` CRDs registered.
 - Clean Kustomize → Helm transition verified: PVCs (`postgres-data-postgres-0`, `kafka-data-kafka-0`) and `eventflow-secrets` preserved; `eventflow-migrate` (`Complete`) and `eventflow-kafka-init` (`Complete`) hooks finished cleanly without `--wait` deadlock.

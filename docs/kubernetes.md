@@ -20,7 +20,7 @@ This guide explains how EventFlow runs on a local **Kind** (Kubernetes IN Docker
   - **Readiness** asks "should this Pod receive traffic?" (e.g., `backend` checks `GET /api/health/` with `Host: backend`).
   - **Liveness** asks "is this Pod stuck and in need of a restart?" Background workers have no HTTP port, so they check PID 1's `/proc/1/cmdline` — deep throughput/lag monitoring arrives in Phase 12 (Prometheus/Grafana).
 - **Requests vs. Limits:** Requests reserve guaranteed CPU/memory for scheduling; limits cap burst usage so one container cannot starve the node.
-- **Replica scaling:** Changing `replicas` creates/removes interchangeable Pods (`backend`, `notification-worker`). Automated HPA/KEDA scaling is Phase 9.
+- **Replica scaling:** Changing `replicas` creates/removes interchangeable Pods (`backend`, `notification-worker`). Automated HPA and KEDA scaling are implemented in the Phase 9 Helm chart under `infrastructure/helm/eventflow/`.
 - **Self-healing:** When a Pod crashes or is deleted, its Deployment or StatefulSet controller automatically creates a replacement and reattaches its PVC.
 
 ## Manifest layout
@@ -174,5 +174,5 @@ kind delete cluster --name eventflow
 
 - Single control-plane Kind node, single-replica PostgreSQL, and single-node KRaft Kafka (`replication-factor=1`) — no high availability or cross-node failover.
 - Local `EMAIL_PROVIDER=console` only; no real SES credentials or AWS resources.
-- No Ingress controller, Helm chart, HPA/KEDA, Argo CD, or Prometheus/Grafana monitoring yet (Phases 9–12).
+- No Ingress controller, Argo CD, or Prometheus/Grafana monitoring yet (Phases 10–12). Helm packaging and HPA/KEDA autoscaling are now implemented in Phase 9 (`infrastructure/helm/eventflow/`); these Kustomize manifests remain available as a fallback.
 - Worker liveness probes verify process presence only (`/proc/1/cmdline`), not consumer lag or database connectivity.

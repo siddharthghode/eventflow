@@ -71,16 +71,16 @@ cp .env.example .env
 .venv/bin/python manage.py runserver
 
 # Transactional outbox relay and inspection
-venv/bin/python manage.py relay_outbox
-venv/bin/python manage.py relay_outbox --once
-venv/bin/python manage.py manage_outbox --status pending
-venv/bin/python manage.py manage_outbox --status failed
-venv/bin/python manage.py manage_outbox --retry-failed --limit 20
+.venv/bin/python manage.py relay_outbox
+.venv/bin/python manage.py relay_outbox --once
+.venv/bin/python manage.py manage_outbox --status pending
+.venv/bin/python manage.py manage_outbox --status failed
+.venv/bin/python manage.py manage_outbox --retry-failed --limit 20
 
 # Notification worker (default --mode all runs both Kafka consumer and due retries)
-venv/bin/python manage.py run_notification_worker
-venv/bin/python manage.py run_notification_worker --mode consume
-venv/bin/python manage.py run_notification_worker --mode retry --once
+.venv/bin/python manage.py run_notification_worker
+.venv/bin/python manage.py run_notification_worker --mode consume
+.venv/bin/python manage.py run_notification_worker --mode retry --once
 ```
 
 ---
@@ -320,9 +320,20 @@ kubectl --context kind-eventflow get hpa,scaledobjects,pods -n eventflow -w
 ## 12. Application testing
 
 ```bash
-# Backend unit tests (from backend/)
+# Backend unit tests (from backend/, requires local Postgres role with CREATEDB)
 cd backend
 DJANGO_SETTINGS_MODULE=config.settings.testing .venv/bin/python manage.py test
+
+# Full backend test suite via Docker Compose (unit + real Postgres, Redis, Kafka integration)
+# Requires Compose postgres, redis, and kafka services running (`docker compose up -d postgres redis kafka`).
+docker compose run --rm --no-deps \
+  -v "$(pwd)/backend:/app:ro" \
+  -e DJANGO_SETTINGS_MODULE=config.settings.testing \
+  -e EVENTFLOW_REDIS_INTEGRATION=1 \
+  -e EVENTFLOW_KAFKA_INTEGRATION=1 \
+  -e REDIS_URL=redis://redis:6379/15 \
+  -e KAFKA_BOOTSTRAP_SERVERS=kafka:9092 \
+  backend python manage.py test
 
 # Frontend unit tests and production build (from frontend/)
 cd frontend

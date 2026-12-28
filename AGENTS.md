@@ -279,7 +279,7 @@ eventflow/
 - Implement HPA.
 - Implement KEDA event-driven scaling.
 - Test worker scaling under load.
-- **Verified in this repository:** `infrastructure/helm/eventflow/` (`Chart.yaml`, `values.yaml`, `values-local.yaml`, templates including HPA, KEDA `ScaledObject`, `post-install,post-upgrade` hooks, FQDN Kafka advertised listener), `docs/commands.md` permanent command reference, modular scripts under `scripts/`, `metrics-server v0.9.2`, and `kedacore/keda 2.21.2`. Verified `helm lint`, `helm template`, `shellcheck`, smoke test, `helm upgrade`/`rollback`, `helm uninstall`+reinstall persistence (`62` rows intact), and live KEDA Kafka lag scaling (`1 -> 3` replicas, zero duplicates). Ready for developer review.
+- **Verified in this repository:** `infrastructure/helm/eventflow/` (`Chart.yaml`, `values.yaml`, `values-local.yaml`, templates including HPA, KEDA `ScaledObject`, `post-install,post-upgrade` hooks, FQDN Kafka advertised listener), `docs/commands.md` permanent command reference, modular scripts under `scripts/`, `metrics-server v0.9.2`, and `kedacore/keda 2.21.2`. Committed as `5d120ec`. Verified `helm lint`, `helm template`, `shellcheck`, smoke test, `helm upgrade`/`rollback`, `helm uninstall`+reinstall persistence (`62` rows intact), and live KEDA Kafka lag scaling (`1 -> 3` replicas, zero duplicates). Ready for developer review.
 
 ### Phase 10 — CI/CD
 
@@ -415,11 +415,11 @@ Always distinguish between:
 
 Current phase: Phase 9 — Helm chart and autoscaling (HPA + KEDA).
 
-Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8).
+Last verified completed phases: Phases 0–8 completed and committed (`91d5182` for Phase 8); Phase 9 committed (`5d120ec`) and awaiting developer review.
 
-Phase 9 status: Helm chart `infrastructure/helm/eventflow/`, permanent command reference `docs/commands.md`, and modular automation scripts (`scripts/lib/`, `cluster/`, `docker/`, `kubernetes/`, `helm/`, `test/`) are implemented and verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`). Kustomize manifests under `infrastructure/kubernetes/base/` are preserved as fallback; Helm is now the recommended deployment method.
+Phase 9 status: Helm chart `infrastructure/helm/eventflow/`, permanent command reference `docs/commands.md`, and modular automation scripts (`scripts/lib/`, `cluster/`, `docker/`, `kubernetes/`, `helm/`, `test/`) are implemented, verified live on `kind-eventflow` (`helm v4.3.0`, `metrics-server v0.9.2`, `kedacore/keda 2.21.2`, `shellcheck 0.12.0`), and committed (`5d120ec`). Kustomize manifests under `infrastructure/kubernetes/base/` are preserved as fallback; Helm is now the recommended deployment method.
 
-Verified: `helm lint`, `helm template` (`1146` lines), `bash -n`, `shellcheck -e SC1091`, frontend tests (`12/12`), live smoke test, `helm upgrade` (rev 2) and `helm rollback` (rev 3), `helm uninstall`+reinstall PVC/DB/Kafka persistence (`62` rows intact), backend HPA active (`cpu: 1%/70%`, `2–5` replicas), and live KEDA Kafka lag scaling (`notification-worker` `1 -> 3` replicas, `3` distinct consumers across partitions `0/1/2`, zero duplicate deliveries). Backend unit tests on host were blocked by Postgres role `CREATEDB` permission. See `docs/progress.md` and `docs/commands.md`.
+Verified: `helm lint`, `helm template` (`1146` lines), `bash -n`, `shellcheck -e SC1091`, frontend tests (`12/12`), full backend test suite in Docker Compose (**86/86 passed**, including real Postgres, Redis, and Kafka integration), Django `check` and `makemigrations --check --dry-run` (both clean), `backend/.venv` and `backend/venv` synced with `backend/requirements.txt`, live smoke test, `helm upgrade` (rev 2) and `helm rollback` (rev 3), `helm uninstall`+reinstall PVC/DB/Kafka persistence (`62` rows intact), backend HPA active (`cpu: 1%/70%`, `2–5` replicas), and live KEDA Kafka lag scaling (`notification-worker` `1 -> 3` replicas, `3` distinct consumers across partitions `0/1/2`, zero duplicate deliveries). Backend unit tests on host Postgres remain blocked by role `CREATEDB` permission. As of 2026-12-28, the local `kind-eventflow` cluster is absent (`No kind clusters found`). See `docs/progress.md` and `docs/commands.md`.
 
 Do not begin Phase 10 until the developer reviews and approves Phase 9. No Argo CD, Jenkins, Terraform, or AWS resources were introduced.
 
