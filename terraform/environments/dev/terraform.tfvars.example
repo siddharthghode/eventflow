@@ -1,0 +1,44 @@
+# Safe example variables for EventFlow dev environment.
+# Copy to terraform.tfvars (ignored by Git) and replace placeholder bucket names.
+# NEVER put real AWS account IDs, passwords, API keys, or secret keys here.
+
+aws_region  = "ap-south-1"
+environment = "dev"
+
+vpc_cidr                 = "10.20.0.0/16"
+availability_zones       = ["ap-south-1a", "ap-south-1b"]
+public_subnet_cidrs      = ["10.20.0.0/24", "10.20.1.0/24"]
+private_app_subnet_cidrs = ["10.20.10.0/24", "10.20.11.0/24"]
+private_db_subnet_cidrs  = ["10.20.20.0/24", "10.20.21.0/24"]
+
+# Cost-conscious defaults (avoid always-on NAT, CMK, and MSK charges during learning).
+enable_nat_gateway = false
+single_nat_gateway = true
+enable_kms_key     = false
+enable_msk         = false
+
+eks_version                      = "1.32"
+eks_endpoint_public_access       = false
+eks_endpoint_public_access_cidrs = []
+eks_node_instance_types          = ["t3.medium"]
+eks_node_min_size                = 1
+eks_node_desired_size            = 2
+eks_node_max_size                = 4
+
+rds_instance_class       = "db.t4g.micro"
+rds_allocated_storage_gb = 20
+rds_multi_az             = false
+
+redis_node_type          = "cache.t4g.micro"
+redis_num_cache_clusters = 1
+
+app_storage_bucket_name = "eventflow-dev-app-storage-example-replace-me"
+backup_bucket_name      = "eventflow-dev-backups-example-replace-me"
+enable_backup_bucket    = true
+
+# Set to true in production environments.
+deletion_protection = false
+
+tags = {
+  Owner = "eventflow-team"
+}

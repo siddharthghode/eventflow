@@ -18,8 +18,8 @@ The project must be developed phase by phase, starting locally and eventually de
 - The repository has been cloned locally.
 - The developer uses Arch Linux.
 - Development will take place locally first.
-- Current phase: Phase 12 — Observability and Monitoring.
-- Last verified completed phases: Phases 0–11 completed and committed (`7e9c2d7`).
+- Current phase: Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
+- Last verified completed phases: Phases 0–12 completed and committed (`67ca66d`).
 - No application features or AWS resources should be assumed to exist until verified.
 - Always inspect the current repository and recent Git commits before implementing anything.
 - This file must be updated after completing each phase.
@@ -313,7 +313,7 @@ eventflow/
 - Implement VPC, networking, EKS and ECR.
 - Configure RDS, ElastiCache, MSK and S3.
 - Configure Terraform state and security.
-- Review infrastructure costs before provisioning.
+- **Verified in this repository (2026-12-28):** Configuration & offline validation only (**zero AWS resources created**). Root `terraform/` (`ap-south-1` default) with `bootstrap/` (S3 remote state bucket, native lockfiles `use_lockfile = true`, no DynamoDB), 10 modules (`vpc`, `eks`, `ecr`, `rds`, `elasticache`, `msk`, `s3`, `iam`, `kms`, `secrets`), `environments/dev/`, `scripts/validate.sh`, `terraform/README.md`, `docs/aws-cost-estimation.md` (no invented prices), and `.github/workflows/ci.yml` `terraform-validation` job (`fmt`, `init -backend=false`, `validate`, `tflint`, `checkov`). Verified with `Terraform v1.17.3`: `fmt -check`, `bootstrap` `validate` (**PASS**), `environments/dev` `validate` (**PASS**), `bash -n`/`shellcheck`, secret/account-ID scan clean, `helm lint` (**PASS**), frontend **12/12** + build (**196ms**). `tflint`/`checkov` not installed locally (configured in CI). Ready for developer review.
 
 ### Phase 14 — AWS Deployment and Security
 
@@ -415,14 +415,14 @@ Always distinguish between:
 
 ## 12. Progress Tracking
 
-Current phase: Phase 12 — Observability and Monitoring.
+Current phase: Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
 
-Last verified completed phases: Phases 0–11 completed and committed (`7e9c2d7`).
+Last verified completed phases: Phases 0–12 completed and committed (`67ca66d`).
 
-Phase 12 status: Lightweight observability stack (`kps 96.11.1`, `loki 7.8.0`, `alloy 1.17.0`, `kafka-exporter 4.2.0`), Django/worker/relay Prometheus instrumentation, structured JSON logging with secret redaction, OpenTelemetry W3C trace propagation (`OutboxEvent.traceparent` migration `0004` + Kafka headers), 5 provisioned Grafana dashboards, 9 alert rules, 3 ServiceMonitors, Argo CD monitoring manifests (`gitops/applications/monitoring.yaml`), and `scripts/monitoring/` are implemented and verified locally (2026-12-28).
+Phase 13 status: Complete offline Terraform configuration under `terraform/` (`bootstrap/`, `environments/dev/`, 10 modules, `scripts/validate.sh`, `README.md`), `docs/aws-cost-estimation.md`, and GitHub Actions `terraform-validation` job implemented and validated locally (2026-12-28). **Zero AWS resources created**, no `terraform apply`/`destroy` run, and no AWS credentials used.
 
-Verified (2026-12-28): `bash -n`, `shellcheck -e SC1091`, `helm lint`, `kubectl kustomize monitoring`, YAML/JSON checks, **12/12 frontend tests** + Vite build (`452ms`), **94/94 backend tests** (`6.345s` with real Postgres/Redis/Kafka + 8 observability tests), isolated Gunicorn 2-worker/relay/worker/Nginx live check (`403` on `X-Forwarded-For`, `404` on Nginx `/metrics`), `9/9` Kind monitoring pods Running (`0` restarts, `ClusterIP` only, `~1080Mi` RAM, node `8%` CPU / `35%` RAM), **5/5 Grafana EventFlow dashboards loaded**, **9/9 Prometheus alert rules loaded (`health=ok`)**, `kafka-exporter` `up=1` (`lag=0`, `3` partitions), Loki receiving logs from all EventFlow services, Alertmanager `local-null` healthy, Argo CD `eventflow` `Synced` + `Healthy`, and `./scripts/ci/smoke-test.sh` **PASS**. Pending post-push: load Phase 12 image SHA, update `gitops/environments/local/values.yaml`, push, and apply `gitops/applications/monitoring.yaml` so Kind scrapes the new `/metrics` endpoints (`backend:8000`, `outbox-relay:9101`, `notification-worker:9102`). Kind `local-path-provisioner` does not emit `kubelet_volume_stats_used_bytes`; Grafana Tempo is documented in `monitoring/README.md` (not deployed locally to preserve host RAM). No Terraform or AWS resources were introduced.
+Verified (2026-12-28): `Terraform v1.17.3` `fmt -check -recursive terraform/`, `bootstrap` and `environments/dev` `init -backend=false` + `validate` (**`Success! The configuration is valid.`**), `bash -n` + `shellcheck terraform/scripts/validate.sh`, `.github/workflows/ci.yml` YAML check, secret/account-ID scan clean, `helm lint` (**0 failed**), and frontend **12/12** + Vite build (**196ms**). `tflint` and `checkov` are not installed locally (wired into GitHub Actions `terraform-validation`). No AWS deployment performed; Phase 14 must add `aws-msk-iam-sasl-signer-python` before using MSK IAM auth.
 
-Do not begin Phase 13 until the developer reviews and approves Phase 12.
+Do not begin Phase 14 or run `terraform apply` until the developer reviews and approves Phase 13 and the AWS cost estimate.
 
-Next task: developer review of Phase 12 (commit/push, load new image SHA, update `gitops/environments/local/values.yaml`, and apply `gitops/applications/monitoring.yaml`).
+Next task: developer review of Phase 13 (commit/push to trigger CI `tflint`/`checkov`, and review `docs/aws-cost-estimation.md` before authorizing Phase 14).

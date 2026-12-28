@@ -2,9 +2,36 @@
 
 ## Current position
 
-- **Current phase:** Phase 12 — Observability and Monitoring.
-- **Last verified completed phases:** Phases 0–11 completed and committed (`7e9c2d7`).
-- **Phase 12 status:** Implemented and verified locally (uncommitted for developer review). Monitoring stack (`kps` `96.11.1`, `loki` `7.8.0`, `alloy` `1.17.0`, `kafka-exporter` `4.2.0`, 9 alert rules, 3 ServiceMonitors, 5 provisioned Grafana dashboards) is live in `monitoring` (`9/9` Pods `Running`, `0` restarts). Backend/worker/relay instrumentation (`eventflow-backend:phase12-local`) passed **94/94** tests and isolated Gunicorn/relay/worker/Nginx live checks.
+- **Current phase:** Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only).
+- **Last verified completed phases:** Phases 0–12 completed and committed (`67ca66d`).
+- **Phase 13 status:** Implemented and validated offline (uncommitted for developer review). **Zero AWS resources created**, no `terraform apply`/`destroy` executed, and no AWS credentials used.
+
+## Phase 13 implementation
+
+- **Terraform layout (`terraform/`, default region `ap-south-1`):**
+  - `bootstrap/`: separate root module for versioned, encrypted, TLS-only, public-access-blocked S3 remote-state bucket (`prevent_destroy = true`, optional KMS, Terraform `>= 1.10` native lockfiles `use_lockfile = true` — no DynamoDB required).
+  - `modules/`: 10 focused modules — `vpc` (public/private-app/isolated-DB subnets across 2 AZs, IGW, least-privilege SGs, optional `enable_nat_gateway = false`), `kms` (optional CMK with rotation), `s3` (hardened bucket with public block, encryption, versioning, TLS-only policy, lifecycle), `ecr` (private immutable `eventflow-backend`/`eventflow-frontend`, scan-on-push, lifecycle), `eks` (private cluster, OIDC/IRSA, CloudWatch logs, encrypted gp3 node group, IMDSv2 required, no SSH keys), `rds` (private PostgreSQL, encrypted, automated backups, `manage_master_user_password = true`), `elasticache` (private Redis-compatible, encryption in transit `required` + at rest), `msk` (optional, `enable_msk = false` default, private IAM TLS `9098`), `iam` (6 least-privilege IRSA roles; **only** `notification-worker` gets `ses:SendEmail`/`ses:SendRawEmail`; zero long-lived access keys), `secrets` (empty Secrets Manager containers only).
+  - `environments/dev/`: `versions.tf`, `backend.tf.example` (`use_lockfile = true`), `variables.tf`, `main.tf`, `outputs.tf`, `terraform.tfvars.example`.
+  - `scripts/validate.sh`: safe offline validation wrapper (`fmt -check -recursive`, `init -backend=false`, `validate`, optional `tflint`/`checkov`).
+- **CI validation (`.github/workflows/ci.yml`):** Added `terraform-validation` job (`fmt -check`, `init -backend=false`, `validate` for both root modules, `TFLint`, and `Checkov` with `soft_fail: true`, zero AWS credentials, never runs `plan`/`apply` against AWS).
+- **Documentation:** Created `terraform/README.md` and `docs/aws-cost-estimation.md` (no invented prices; references AWS Pricing Calculator); updated `docs/commands.md`, `docs/architecture.md`, `README.md`, and `AGENTS.md`.
+
+## Phase 13 verification results (2026-12-28)
+
+- **Terraform (`v1.17.3`):**
+  - `terraform fmt -recursive terraform/` & `terraform fmt -check -recursive terraform/` → **PASS**.
+  - `terraform -chdir=terraform/bootstrap init -backend=false` & `validate` → **`Success! The configuration is valid.`**
+  - `terraform -chdir=terraform/environments/dev init -backend=false` & `validate` → **`Success! The configuration is valid.`**
+- **Static & existing checks:**
+  - `bash -n` & `shellcheck terraform/scripts/validate.sh` → **PASS**.
+  - `.github/workflows/ci.yml` YAML syntax → **PASS**.
+  - Secret/account-ID regex scan across `terraform/` source files → **clean** (zero hardcoded credentials, `aws_iam_access_key`s, passwords, or 12-digit account IDs).
+  - `helm lint` (with `values-local.yaml` + `gitops/environments/local/values.yaml`) → **PASS** (`0` failed).
+  - Frontend: `npm test` (**12/12 passed**) and `npm run build` (**196ms**) → **PASS**.
+- **Not executed locally (limitations):**
+  - `tflint` and `checkov` are not installed locally (configured in GitHub Actions `terraform-validation` job).
+  - `terraform plan`/`apply` against AWS intentionally **not run** (Phase 13 is offline validation only).
+  - `kafka-python` needs `aws-msk-iam-sasl-signer-python` (or token provider) in Phase 14 before switching to MSK IAM auth.
 
 ## Phase 12 implementation
 

@@ -201,3 +201,44 @@ jobs:
           docker build -t "eventflow-frontend:${SHORT_SHA}" frontend
           docker image inspect "eventflow-backend:${SHORT_SHA}" "eventflow-frontend:${SHORT_SHA}" \
             --format '{{.RepoTags}} User={{.Config.User}}'
+
+  terraform-validation:
+    name: Terraform fmt, validate, TFLint, and Checkov
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Initialize (no backend) and validate bootstrap and dev root modules
+        run: |
+          terraform -chdir=terraform/bootstrap init -backend=false -input=false
+          terraform -chdir=terraform/bootstrap validate
+          terraform -chdir=terraform/environments/dev init -backend=false -input=false
+          terraform -chdir=terraform/environments/dev validate
+
+      - name: Set up TFLint
+        uses: terraform-linters/setup-tflint@v4
+
+      - name: Run TFLint (offline)
+        run: |
+          tflint --init
+          tflint --recursive --chdir=terraform/
+
+      - name: Run Checkov static security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform/
+          framework: terraform
+          soft_fail: true
+          quiet: true

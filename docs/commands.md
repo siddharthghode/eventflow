@@ -520,9 +520,35 @@ kubectl --context kind-eventflow apply -f gitops/applications/monitoring.yaml
 
 ---
 
-## 18. Future phases (not implemented yet)
+## 18. Terraform commands (Phase 13 — offline validation only)
+
+See [terraform/README.md](../terraform/README.md) for concepts, traffic flows, NAT trade-offs, and bootstrap workflow, and [docs/aws-cost-estimation.md](aws-cost-estimation.md) for cost categories.
+
+> **Important:** Phase 13 is **configuration and offline validation only**. Do **not** run `terraform apply` or `terraform destroy` without explicit approval and a cost review.
+
+```bash
+# Check Terraform version
+terraform version
+
+# Format check across all Terraform files
+terraform fmt -recursive -check terraform/
+
+# Initialize (no remote backend, no AWS credentials) and validate each root module
+terraform -chdir=terraform/bootstrap init -backend=false
+terraform -chdir=terraform/bootstrap validate
+
+terraform -chdir=terraform/environments/dev init -backend=false
+terraform -chdir=terraform/environments/dev validate
+
+# Run bundled offline validation script (also runs tflint/checkov when installed)
+./terraform/scripts/validate.sh
+```
+
+---
+
+## 19. Future phases (not implemented yet)
 
 Sections to populate as phases are completed:
 
-- **Phase 13–14 — Terraform & AWS:** VPC, EKS, ECR, RDS, ElastiCache, MSK, IRSA, Secrets Manager.
+- **Phase 14 — AWS Deployment & Security:** ECR pushes, EKS deployment, External Secrets Operator, Trivy/Checkov scans.
 - **Phase 15 — Load testing:** Locust and Karpenter commands.

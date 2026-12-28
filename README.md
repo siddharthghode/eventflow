@@ -2,7 +2,7 @@
 
 EventFlow is a multi-tenant notification API and dashboard project built phase by phase. The backend accepts notification requests, stores them in PostgreSQL, and exposes tenant-scoped delivery status. Future phases will add asynchronous processing, email delivery, observability, and deployment automation.
 
-**Current phase:** Phase 12 — Observability and Monitoring, ready for developer review. Phases 0 through 11 were completed and committed (`7e9c2d7`). See [docs/commands.md](docs/commands.md) for the single permanent command reference, [gitops/README.md](gitops/README.md) for GitOps usage, and [monitoring/README.md](monitoring/README.md) for observability and monitoring.
+**Current phase:** Phase 13 — Terraform and AWS Infrastructure (configuration & offline validation only), ready for developer review. Phases 0 through 12 were completed and committed (`67ca66d`). See [docs/commands.md](docs/commands.md) for the single permanent command reference, [terraform/README.md](terraform/README.md) for Terraform usage, and [docs/aws-cost-estimation.md](docs/aws-cost-estimation.md) for AWS cost categories.
 
 ## Implemented in Phase 1
 
@@ -25,9 +25,9 @@ Notification records start in `pending`. Creating a notification atomically stor
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, GitHub Actions CI, Jenkins pipelines, Argo CD GitOps, Prometheus, Grafana, Alertmanager, Loki, Grafana Alloy, OpenTelemetry SDK, React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, GitHub Actions CI, Jenkins pipelines, Argo CD GitOps, Prometheus, Grafana, Alertmanager, Loki, Grafana Alloy, OpenTelemetry SDK, Terraform (`ap-south-1` AWS modules, validated offline only), React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** Grafana Tempo (trace backend for larger clusters), Terraform, and AWS services including EKS, RDS, MSK, ElastiCache, and SES.
+**Planned later:** Grafana Tempo (trace backend for larger clusters), AWS provisioning & deployment (Phase 14: EKS, RDS, ElastiCache, optional MSK, IRSA, External Secrets), and Locust/Karpenter load testing (Phase 15).
 
 ## Architecture
 
@@ -278,8 +278,9 @@ All commands (including Kustomize, Compose, cluster stop/start, logs, load gener
 10. **Phase 9 — Helm and autoscaling (HPA + KEDA):** completed and committed (`f144c63`).
 11. **Phase 10 — CI/CD (GitHub Actions and Jenkins):** completed and committed (`a0d1f9f`, GitHub Actions CI green).
 12. **Phase 11 — GitOps (Argo CD):** completed and committed (`7e9c2d7`).
-13. **Phase 12 — Observability (Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry):** implemented and verified locally (see [monitoring/README.md](monitoring/README.md)); awaiting developer review.
-14. **Phases 13–14 — Terraform and AWS infrastructure/deployment after review.**
-15. **Phase 15 — Scaling and load testing.**
+13. **Phase 12 — Observability (Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry):** completed and committed (`67ca66d`).
+14. **Phase 13 — Terraform & AWS Infrastructure:** configuration & offline validation only under [terraform/](terraform/) and [docs/aws-cost-estimation.md](docs/aws-cost-estimation.md); zero AWS resources created; awaiting developer review.
+15. **Phase 14 — AWS Deployment & Security** (after review and cost approval).
+16. **Phase 15 — Scaling and load testing.**
 
-See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 13 until Phase 12 has been reviewed and approved.
+See [docs/progress.md](docs/progress.md) for verified status. Do not start Phase 14 until Phase 13 has been reviewed and approved.
