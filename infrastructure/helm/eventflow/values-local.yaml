@@ -68,3 +68,7 @@ autoscaling:
     lagThreshold: "10"
     pollingInterval: 15
     cooldownPeriod: 60
+
+# Preserve existing local Kind runtime behavior (AWS dev enables readOnlyRootFilesystem: true).
+security:
+  readOnlyRootFilesystem: false

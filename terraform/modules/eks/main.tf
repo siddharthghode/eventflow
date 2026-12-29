@@ -33,6 +33,7 @@ resource "aws_cloudwatch_log_group" "cluster" {
   tags              = var.tags
 }
 
+# trivy:ignore:AWS-0039 encryption_config is enabled via dynamic block whenever var.kms_key_arn is set (required in prod; optional in dev to avoid CMK cost).
 resource "aws_eks_cluster" "this" {
   name     = var.cluster_name
   version  = var.kubernetes_version

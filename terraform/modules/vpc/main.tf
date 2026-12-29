@@ -154,10 +154,19 @@ resource "aws_security_group" "eks_nodes" {
   vpc_id      = aws_vpc.this.id
 
   egress {
-    description = "Allow outbound traffic for node/pod communications (constrained by route tables)."
+    description = "Allow outbound traffic within the VPC (RDS, Redis, MSK, DNS, EKS control plane)."
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
+    cidr_blocks = [var.vpc_cidr]
+  }
+
+  # trivy:ignore:AWS-0104 EKS worker nodes require outbound HTTPS (443) for ECR, Secrets Manager, CloudWatch, SES, and image pulls via NAT.
+  egress {
+    description = "Allow outbound HTTPS to AWS APIs and container registries via NAT."
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
 

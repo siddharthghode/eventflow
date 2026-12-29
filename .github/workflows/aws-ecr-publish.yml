@@ -53,7 +53,7 @@ jobs:
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
       - name: Trivy scan — frontend image (block push on HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -63,7 +63,7 @@ jobs:
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
       - name: Configure AWS credentials via GitHub OIDC (no static keys)
         uses: aws-actions/configure-aws-credentials@v4

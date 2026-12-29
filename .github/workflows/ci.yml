@@ -229,7 +229,7 @@ jobs:
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
       - name: Trivy scan — frontend Docker image (HIGH,CRITICAL)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -239,7 +239,7 @@ jobs:
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
       - name: Trivy scan — repository IaC (Terraform, K8s, Helm), misconfigs, and secrets
         uses: aquasecurity/trivy-action@v0.36.0
@@ -250,7 +250,7 @@ jobs:
           ignore-unfixed: true
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
       - name: Trivy scan — rendered Helm manifests (local & AWS dev)
         uses: aquasecurity/trivy-action@v0.36.0
@@ -259,7 +259,7 @@ jobs:
           scan-ref: /tmp/eventflow-aws-rendered.yaml
           severity: HIGH,CRITICAL
           exit-code: "1"
-          trivyignores: .trivyignore
+          trivyignores: .trivyignore.yaml
 
   terraform-validation:
     name: Terraform fmt, validate, TFLint, and Checkov

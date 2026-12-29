@@ -1,0 +1,33 @@
+# EventFlow scoped Trivy exception file.
+# Add entries ONLY with path scoping, explicit statement/justification, and review expiry date.
+# Global KSV-0014 ignores are intentionally avoided so AWS EKS rendered manifests remain strictly enforced.
+
+misconfigurations:
+  - id: KSV-0014
+    paths:
+      - infrastructure/helm/eventflow/templates/postgres.yaml
+      - infrastructure/helm/eventflow/templates/redis.yaml
+      - infrastructure/helm/eventflow/templates/kafka.yaml
+    statement: "Local Kind-only bundled stateful workloads (disabled in AWS EKS where RDS, ElastiCache, and MSK are used) require writable runtime paths."
+    expired_at: 2027-06-30
+
+  - id: KSV-0014
+    paths:
+      - infrastructure/kubernetes/base/backend.yaml
+      - infrastructure/kubernetes/base/frontend.yaml
+      - infrastructure/kubernetes/base/kafka.yaml
+      - infrastructure/kubernetes/base/kafka-init-job.yaml
+      - infrastructure/kubernetes/base/migration-job.yaml
+      - infrastructure/kubernetes/base/notification-worker.yaml
+      - infrastructure/kubernetes/base/outbox-relay.yaml
+      - infrastructure/kubernetes/base/postgres.yaml
+      - infrastructure/kubernetes/base/redis.yaml
+    statement: "Legacy local Kind Kustomize base manifests. Production AWS EKS deploys via Helm chart with security.readOnlyRootFilesystem=true."
+    expired_at: 2027-06-30
+
+  - id: KSV-0118
+    paths:
+      - infrastructure/helm/eventflow/templates/postgres.yaml
+      - infrastructure/kubernetes/base/postgres.yaml
+    statement: "Official postgres:16-alpine entrypoint initializes data volume as root before dropping to postgres user; local Kind only (disabled in AWS EKS)."
+    expired_at: 2027-06-30

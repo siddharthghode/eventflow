@@ -347,7 +347,7 @@ serviceAccounts:
     annotations: {}
 
 security:
-  readOnlyRootFilesystem: false
+  readOnlyRootFilesystem: true
 
 podDisruptionBudget:
   enabled: false
