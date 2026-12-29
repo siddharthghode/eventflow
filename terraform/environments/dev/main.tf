@@ -78,16 +78,17 @@ module "eks" {
 module "rds" {
   source = "../../modules/rds"
 
-  name_prefix           = local.name_prefix
-  private_db_subnet_ids = module.vpc.private_db_subnet_ids
-  security_group_id     = module.vpc.rds_security_group_id
-  instance_class        = var.rds_instance_class
-  allocated_storage_gb  = var.rds_allocated_storage_gb
-  multi_az              = var.rds_multi_az
-  kms_key_arn           = module.kms.key_arn
-  deletion_protection   = var.deletion_protection
-  skip_final_snapshot   = !var.deletion_protection
-  tags                  = var.tags
+  name_prefix             = local.name_prefix
+  private_db_subnet_ids   = module.vpc.private_db_subnet_ids
+  security_group_id       = module.vpc.rds_security_group_id
+  instance_class          = var.rds_instance_class
+  allocated_storage_gb    = var.rds_allocated_storage_gb
+  multi_az                = var.rds_multi_az
+  backup_retention_period = var.rds_backup_retention_period
+  kms_key_arn             = module.kms.key_arn
+  deletion_protection     = var.deletion_protection
+  skip_final_snapshot     = !var.deletion_protection
+  tags                    = var.tags
 }
 
 module "elasticache" {

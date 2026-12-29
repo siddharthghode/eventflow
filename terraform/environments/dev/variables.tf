@@ -77,9 +77,9 @@ variable "eks_endpoint_public_access_cidrs" {
 }
 
 variable "eks_node_instance_types" {
-  description = "Managed node group EC2 instance types."
+  description = "Managed node group EC2 instance types (c7i-flex.large is x86_64 and AWS Free Plan eligible in ap-south-1)."
   type        = list(string)
-  default     = ["t3.medium"]
+  default     = ["c7i-flex.large"]
 }
 
 variable "eks_node_min_size" {
@@ -116,6 +116,12 @@ variable "rds_multi_az" {
   description = "Enable Multi-AZ standby for RDS PostgreSQL (recommended for prod)."
   type        = bool
   default     = false
+}
+
+variable "rds_backup_retention_period" {
+  description = "Automated backup retention period in days (0 disables automated backups, required on AWS Free Plan accounts; use 7+ in prod)."
+  type        = number
+  default     = 0
 }
 
 variable "redis_node_type" {

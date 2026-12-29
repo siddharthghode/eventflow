@@ -20,14 +20,15 @@ enable_msk         = false
 eks_version                      = "1.37"
 eks_endpoint_public_access       = false
 eks_endpoint_public_access_cidrs = []
-eks_node_instance_types          = ["t3.medium"]
+eks_node_instance_types          = ["c7i-flex.large"]
 eks_node_min_size                = 1
 eks_node_desired_size            = 2
 eks_node_max_size                = 4
 
-rds_instance_class       = "db.t4g.micro"
-rds_allocated_storage_gb = 20
-rds_multi_az             = false
+rds_instance_class          = "db.t4g.micro"
+rds_allocated_storage_gb    = 20
+rds_multi_az                = false
+rds_backup_retention_period = 0
 
 redis_node_type          = "cache.t4g.micro"
 redis_num_cache_clusters = 1

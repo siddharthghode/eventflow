@@ -126,10 +126,12 @@ jobs:
         run: |
           bash -n scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh \
+            scripts/aws/*.sh load-tests/scripts/*.sh terraform/scripts/*.sh
           shellcheck -e SC1091 scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
+            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh \
+            scripts/aws/*.sh load-tests/scripts/*.sh terraform/scripts/*.sh
 
       - name: Validate Argo CD Application and GitOps values
         run: |
@@ -252,7 +254,7 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore.yaml
 
-      - name: Trivy scan — rendered Helm manifests (local & AWS dev)
+      - name: Trivy scan — rendered Helm manifests (AWS dev)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config

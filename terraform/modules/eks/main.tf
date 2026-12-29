@@ -143,7 +143,13 @@ resource "aws_launch_template" "nodes" {
     }
   }
 
-  vpc_security_group_ids = [var.node_security_group_id]
+  # Include the EKS-managed cluster security group alongside the custom node SG.
+  # When a custom launch template sets vpc_security_group_ids, EKS stops auto-attaching
+  # the cluster SG, which isolates worker nodes from the control plane (NodeCreationFailure).
+  vpc_security_group_ids = [
+    var.node_security_group_id,
+    aws_eks_cluster.this.vpc_config[0].cluster_security_group_id,
+  ]
 
   tag_specifications {
     resource_type = "instance"
