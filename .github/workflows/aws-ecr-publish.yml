@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Compute immutable 12-char commit SHA tag
         id: meta
@@ -46,7 +46,7 @@ jobs:
           docker build -t "${FRONTEND_REPO}:${{ steps.meta.outputs.short_sha }}" frontend
 
       - name: Trivy scan — backend image (block push on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "${{ env.BACKEND_REPO }}:${{ steps.meta.outputs.short_sha }}"
           scan-type: image
@@ -56,7 +56,7 @@ jobs:
           trivyignores: .trivyignore
 
       - name: Trivy scan — frontend image (block push on HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "${{ env.FRONTEND_REPO }}:${{ steps.meta.outputs.short_sha }}"
           scan-type: image

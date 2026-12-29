@@ -60,10 +60,10 @@ jobs:
       EVENTFLOW_KAFKA_INTEGRATION: "0"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.12 (matches backend/Dockerfile)
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -93,10 +93,10 @@ jobs:
         working-directory: frontend
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js 22 (matches frontend/Dockerfile)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -117,10 +117,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Helm
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@v5
 
       - name: Check shell scripts syntax and ShellCheck
         run: |
@@ -222,7 +222,7 @@ jobs:
           PY
 
       - name: Trivy scan — backend Docker image (HIGH,CRITICAL)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "eventflow-backend:${{ steps.images.outputs.short_sha }}"
           scan-type: image
@@ -232,7 +232,7 @@ jobs:
           trivyignores: .trivyignore
 
       - name: Trivy scan — frontend Docker image (HIGH,CRITICAL)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: "eventflow-frontend:${{ steps.images.outputs.short_sha }}"
           scan-type: image
@@ -242,7 +242,7 @@ jobs:
           trivyignores: .trivyignore
 
       - name: Trivy scan — repository IaC (Terraform, K8s, Helm), misconfigs, and secrets
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -253,7 +253,7 @@ jobs:
           trivyignores: .trivyignore
 
       - name: Trivy scan — rendered Helm manifests (local & AWS dev)
-        uses: aquasecurity/trivy-action@0.30.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: config
           scan-ref: /tmp/eventflow-aws-rendered.yaml
@@ -269,10 +269,10 @@ jobs:
       contents: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.17.3"
 
@@ -287,7 +287,7 @@ jobs:
           terraform -chdir=terraform/environments/dev validate
 
       - name: Set up TFLint
-        uses: terraform-linters/setup-tflint@v4
+        uses: terraform-linters/setup-tflint@v6
 
       - name: Run TFLint (offline)
         run: |
