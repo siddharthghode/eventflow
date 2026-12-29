@@ -48,6 +48,7 @@ volumes/
 
 # Terraform state, plans, and local provider data
 **/.terraform/
+**/backend.tf
 *.tfvars
 *.tfvars.json
 *.tfstate

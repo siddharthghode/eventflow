@@ -17,7 +17,7 @@ single_nat_gateway = true
 enable_kms_key     = false
 enable_msk         = false
 
-eks_version                      = "1.32"
+eks_version                      = "1.37"
 eks_endpoint_public_access       = false
 eks_endpoint_public_access_cidrs = []
 eks_node_instance_types          = ["t3.medium"]

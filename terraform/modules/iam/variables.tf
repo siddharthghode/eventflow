@@ -30,16 +30,34 @@ variable "ses_from_identity_arn" {
   default     = ""
 }
 
+variable "enable_app_s3_policy" {
+  description = "Attach the app S3 bucket policy to the backend IRSA role (known at plan time)."
+  type        = bool
+  default     = false
+}
+
 variable "app_s3_bucket_arn" {
   description = "Optional application S3 bucket ARN accessible by backend."
   type        = string
   default     = ""
 }
 
+variable "enable_msk_policy" {
+  description = "Attach MSK IAM policies to worker and outbox relay IRSA roles (known at plan time)."
+  type        = bool
+  default     = false
+}
+
 variable "msk_cluster_arn" {
   description = "Optional Amazon MSK cluster ARN for IAM-authenticated Kafka clients."
   type        = string
   default     = ""
+}
+
+variable "enable_external_secrets_policy" {
+  description = "Attach Secrets Manager read policy to External Secrets Operator IRSA role (known at plan time)."
+  type        = bool
+  default     = false
 }
 
 variable "secret_arns" {

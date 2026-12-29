@@ -48,7 +48,7 @@ resource "aws_iam_role" "backend" {
 }
 
 data "aws_iam_policy_document" "backend_s3" {
-  count = var.app_s3_bucket_arn != "" ? 1 : 0
+  count = var.enable_app_s3_policy ? 1 : 0
 
   statement {
     sid       = "ListAppBucket"
@@ -66,7 +66,7 @@ data "aws_iam_policy_document" "backend_s3" {
 }
 
 resource "aws_iam_role_policy" "backend_s3" {
-  count = var.app_s3_bucket_arn != "" ? 1 : 0
+  count = var.enable_app_s3_policy ? 1 : 0
 
   name   = "${var.name_prefix}-backend-s3"
   role   = aws_iam_role.backend.id
@@ -98,7 +98,7 @@ resource "aws_iam_role_policy" "worker_ses" {
 }
 
 data "aws_iam_policy_document" "worker_msk" {
-  count = var.msk_cluster_arn != "" ? 1 : 0
+  count = var.enable_msk_policy ? 1 : 0
 
   statement {
     sid    = "MskConsume"
@@ -116,7 +116,7 @@ data "aws_iam_policy_document" "worker_msk" {
 }
 
 resource "aws_iam_role_policy" "worker_msk" {
-  count = var.msk_cluster_arn != "" ? 1 : 0
+  count = var.enable_msk_policy ? 1 : 0
 
   name   = "${var.name_prefix}-worker-msk"
   role   = aws_iam_role.notification_worker.id
@@ -131,7 +131,7 @@ resource "aws_iam_role" "outbox_relay" {
 }
 
 data "aws_iam_policy_document" "relay_msk" {
-  count = var.msk_cluster_arn != "" ? 1 : 0
+  count = var.enable_msk_policy ? 1 : 0
 
   statement {
     sid    = "MskProduce"
@@ -147,7 +147,7 @@ data "aws_iam_policy_document" "relay_msk" {
 }
 
 resource "aws_iam_role_policy" "relay_msk" {
-  count = var.msk_cluster_arn != "" ? 1 : 0
+  count = var.enable_msk_policy ? 1 : 0
 
   name   = "${var.name_prefix}-relay-msk"
   role   = aws_iam_role.outbox_relay.id
@@ -231,7 +231,7 @@ resource "aws_iam_role" "external_secrets" {
 }
 
 data "aws_iam_policy_document" "external_secrets" {
-  count = length(var.secret_arns) > 0 ? 1 : 0
+  count = var.enable_external_secrets_policy ? 1 : 0
 
   statement {
     sid    = "ReadEventFlowSecrets"
@@ -245,7 +245,7 @@ data "aws_iam_policy_document" "external_secrets" {
 }
 
 resource "aws_iam_role_policy" "external_secrets" {
-  count = length(var.secret_arns) > 0 ? 1 : 0
+  count = var.enable_external_secrets_policy ? 1 : 0
 
   name   = "${var.name_prefix}-external-secrets"
   role   = aws_iam_role.external_secrets.id

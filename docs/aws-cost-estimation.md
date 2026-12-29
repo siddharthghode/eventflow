@@ -6,7 +6,7 @@
 
 | AWS Service | Always-on while provisioned? | Primary billing drivers | Dev default in Terraform |
 |---|---|---|---|
-| **EKS Control Plane** | **Yes** (flat hourly per cluster) | Cluster hours (+ extended-support surcharge for EOL K8s versions) | `1` cluster (`1.32`) |
+| **EKS Control Plane** | **Yes** (flat hourly per cluster) | Cluster hours (+ extended-support surcharge for EOL K8s versions) | `1` cluster (`1.37`) |
 | **EC2 Worker Nodes** | **Yes** (per running node) | Instance type (`t3.medium`, etc.), count, OS | `min=1, desired=2, max=4` (`t3.medium`) |
 | **EBS Storage (`gp3`)** | **Yes** (per provisioned GB) | Root node disks + PVCs + snapshots | `30 GB` gp3 per node |
 | **NAT Gateway** | **Yes** (per AZ-hour + per GB) | Hourly charge **even at 0 traffic** + data processed | **`false` (disabled)** |

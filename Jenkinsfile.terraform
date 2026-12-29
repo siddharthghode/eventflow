@@ -1,0 +1,215 @@
+// Declarative Terraform CI/CD pipeline for EventFlow (AWS).
+// - Plan-only by default (ACTION='plan', zero AWS changes).
+// - Uses hashicorp/terraform:1.17.3 container (matches .github/workflows/ci.yml) so Jenkins
+//   needs only Docker socket access — no Terraform binary required on the controller.
+// - Never stores AWS credentials, state, or real tfvars in Git.
+// - Any `apply` requires an explicit manual approval gate AND typing YES.
+
+def tfRun(String workdir, String args, boolean withAwsEnv = false) {
+    def envFlags = withAwsEnv
+        ? '-e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_DEFAULT_REGION'
+        : ''
+    sh """
+        set -euo pipefail
+        if [ -f /.dockerenv ]; then
+            docker run --rm ${envFlags} --volumes-from "\$(cat /etc/hostname)" -w "${workdir}" "${env.TF_IMAGE}" ${args}
+        else
+            docker run --rm ${envFlags} -v "\$WORKSPACE:\$WORKSPACE" -w "${workdir}" "${env.TF_IMAGE}" ${args}
+        fi
+    """
+}
+
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 45, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+
+    parameters {
+        choice(
+            name: 'TARGET',
+            choices: ['environments/dev', 'bootstrap'],
+            description: 'Terraform root module under terraform/.'
+        )
+        choice(
+            name: 'ACTION',
+            choices: ['plan', 'validate-only', 'apply'],
+            description: 'Default is read-only plan. `apply` requires manual approval AND CONFIRM_APPLY=YES.'
+        )
+        string(
+            name: 'AWS_REGION',
+            defaultValue: 'ap-south-1',
+            description: 'Target AWS region.'
+        )
+        string(
+            name: 'AWS_CREDENTIALS_ID',
+            defaultValue: '',
+            description: 'Optional Jenkins AWS credentials ID for authenticated plan/apply. Leave empty for offline init/validate or agent credentials.'
+        )
+        string(
+            name: 'TF_VAR_FILE',
+            defaultValue: 'terraform.tfvars.example',
+            description: 'Var file relative to terraform/<TARGET>/ (use real gitignored terraform.tfvars for live apply).'
+        )
+        string(
+            name: 'CONFIRM_APPLY',
+            defaultValue: '',
+            description: 'Type YES (exact) only when intentionally executing ACTION=apply after reviewing the plan.'
+        )
+        booleanParam(
+            name: 'ENABLE_NAT_GATEWAY',
+            defaultValue: false,
+            description: 'Override enable_nat_gateway (environments/dev only). Adds hourly NAT + EIP charges.'
+        )
+        booleanParam(
+            name: 'ENABLE_MSK',
+            defaultValue: false,
+            description: 'Override enable_msk (environments/dev only). Requires MSK IAM signer before turning on.'
+        )
+        booleanParam(
+            name: 'ENABLE_KMS_KEY',
+            defaultValue: false,
+            description: 'Override enable_kms_key (environments/dev only). Adds monthly CMK fee.'
+        )
+    }
+
+    environment {
+        TF_IMAGE           = 'hashicorp/terraform:1.17.3'
+        TFLINT_IMAGE       = 'ghcr.io/terraform-linters/tflint:latest'
+        TF_IN_AUTOMATION   = 'true'
+        AWS_DEFAULT_REGION = "${params.AWS_REGION}"
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                script {
+                    def shortSha = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                    currentBuild.description = "${params.TARGET} | ${params.ACTION} | ${shortSha}"
+                    echo "EventFlow Terraform pipeline: target=${params.TARGET} action=${params.ACTION} commit=${shortSha}"
+                }
+            }
+        }
+
+        stage('Format & Offline Validate') {
+            steps {
+                script {
+                    def tfWorkdir = "${env.WORKSPACE}/terraform/${params.TARGET}"
+                    tfRun(env.WORKSPACE, 'fmt -check -recursive terraform/')
+                    tfRun(tfWorkdir, 'init -backend=false -input=false -no-color')
+                    tfRun(tfWorkdir, 'validate -no-color')
+                }
+            }
+        }
+
+        stage('TFLint') {
+            steps {
+                sh '''
+                    set -euo pipefail
+                    if [ -f /.dockerenv ]; then
+                        docker run --rm --volumes-from "$(cat /etc/hostname)" -w "$WORKSPACE" "$TFLINT_IMAGE" --recursive --chdir=terraform/
+                    else
+                        docker run --rm -v "$WORKSPACE:$WORKSPACE" -w "$WORKSPACE" "$TFLINT_IMAGE" --recursive --chdir=terraform/
+                    fi
+                '''
+            }
+        }
+
+        stage('Terraform Plan (Read-Only)') {
+            when {
+                expression { return params.ACTION == 'plan' || params.ACTION == 'apply' }
+            }
+            steps {
+                script {
+                    def tfWorkdir = "${env.WORKSPACE}/terraform/${params.TARGET}"
+                    def planArgs = '-input=false -no-color -lock=false'
+                    if (fileExists("terraform/${params.TARGET}/${params.TF_VAR_FILE}")) {
+                        planArgs += " -var-file=${params.TF_VAR_FILE}"
+                    }
+                    if (params.TARGET == 'environments/dev') {
+                        planArgs += " -var=enable_nat_gateway=${params.ENABLE_NAT_GATEWAY} -var=enable_msk=${params.ENABLE_MSK} -var=enable_kms_key=${params.ENABLE_KMS_KEY}"
+                    }
+
+                    def runPlan = {
+                        if (fileExists("terraform/${params.TARGET}/backend.tf")) {
+                            echo 'Detected backend.tf — initializing remote S3 backend...'
+                            tfRun(tfWorkdir, 'init -input=false -no-color', true)
+                        } else {
+                            echo 'No backend.tf found — running plan with local (backend=false) init for preview ONLY.'
+                        }
+                        tfRun(tfWorkdir, "plan ${planArgs} -out=tfplan", true)
+                    }
+
+                    if (params.AWS_CREDENTIALS_ID?.trim()) {
+                        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: params.AWS_CREDENTIALS_ID.trim()]]) {
+                            runPlan()
+                        }
+                    } else {
+                        echo 'No AWS_CREDENTIALS_ID supplied — running plan using agent/environment AWS credentials (if any).'
+                        runPlan()
+                    }
+                }
+            }
+        }
+
+        stage('Manual Approval Before Apply') {
+            when {
+                expression { return params.ACTION == 'apply' }
+            }
+            steps {
+                script {
+                    if (params.CONFIRM_APPLY != 'YES') {
+                        error('Refusing to apply: set CONFIRM_APPLY=YES after reviewing the Terraform plan.')
+                    }
+                    if (!fileExists("terraform/${params.TARGET}/backend.tf") && params.TARGET != 'bootstrap') {
+                        error('Refusing to apply environments/dev without terraform/environments/dev/backend.tf (bootstrap remote state first).')
+                    }
+                }
+                timeout(time: 30, unit: 'MINUTES') {
+                    input(
+                        message: "APPROVE BILLABLE AWS APPLY? Target=terraform/${params.TARGET} (region=${params.AWS_REGION}, nat=${params.ENABLE_NAT_GATEWAY}, msk=${params.ENABLE_MSK}, kms=${params.ENABLE_KMS_KEY}).",
+                        ok: 'Approve Terraform Apply'
+                    )
+                }
+            }
+        }
+
+        stage('Terraform Apply') {
+            when {
+                expression { return params.ACTION == 'apply' }
+            }
+            steps {
+                script {
+                    def tfWorkdir = "${env.WORKSPACE}/terraform/${params.TARGET}"
+                    def runApply = {
+                        tfRun(tfWorkdir, 'apply -input=false -no-color tfplan', true)
+                    }
+                    if (params.AWS_CREDENTIALS_ID?.trim()) {
+                        withCredentials([[$class: 'AmazonWebServicesCredentialsBinding', credentialsId: params.AWS_CREDENTIALS_ID.trim()]]) {
+                            runApply()
+                        }
+                    } else {
+                        runApply()
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'rm -f "terraform/${TARGET}/tfplan"'
+        }
+        success {
+            echo "EventFlow Terraform pipeline succeeded (target=${params.TARGET}, action=${params.ACTION})."
+        }
+        failure {
+            echo "EventFlow Terraform pipeline failed — review stage logs above."
+        }
+    }
+}

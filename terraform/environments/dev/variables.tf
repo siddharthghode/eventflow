@@ -61,7 +61,7 @@ variable "enable_kms_key" {
 variable "eks_version" {
   description = "Amazon EKS Kubernetes version."
   type        = string
-  default     = "1.32"
+  default     = "1.37"
 }
 
 variable "eks_endpoint_public_access" {

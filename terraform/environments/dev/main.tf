@@ -126,13 +126,16 @@ module "secrets" {
 module "iam" {
   source = "../../modules/iam"
 
-  name_prefix           = local.name_prefix
-  aws_region            = var.aws_region
-  oidc_provider_arn     = module.eks.oidc_provider_arn
-  oidc_issuer_url       = module.eks.oidc_issuer_url
-  ses_from_identity_arn = var.ses_from_identity_arn
-  app_s3_bucket_arn     = module.app_storage.bucket_arn
-  msk_cluster_arn       = coalesce(module.msk.cluster_arn, "")
+  name_prefix                    = local.name_prefix
+  aws_region                     = var.aws_region
+  oidc_provider_arn              = module.eks.oidc_provider_arn
+  oidc_issuer_url                = module.eks.oidc_issuer_url
+  ses_from_identity_arn          = var.ses_from_identity_arn
+  enable_app_s3_policy           = true
+  app_s3_bucket_arn              = module.app_storage.bucket_arn
+  enable_msk_policy              = var.enable_msk
+  msk_cluster_arn                = var.enable_msk ? module.msk.cluster_arn : ""
+  enable_external_secrets_policy = true
   secret_arns = compact(concat(
     module.secrets.secret_arns,
     [module.rds.master_user_secret_arn]
