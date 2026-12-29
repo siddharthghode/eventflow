@@ -9,7 +9,8 @@ ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r /tmp/requirements.txt
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && pip uninstall -y pip
 
 # Stage 2: minimal non-root runtime image shared by API, migrations, relay, and workers.
 FROM python:3.12-slim AS runtime
@@ -24,6 +25,12 @@ RUN groupadd --system --gid 1000 eventflow \
     && useradd --system --uid 1000 --gid 1000 --create-home --home-dir /home/eventflow eventflow
 
 COPY --from=builder /opt/venv /opt/venv
+
+# Remove unused system pip/ensurepip from the runtime image to reduce attack surface
+# and avoid phantom vendor SBOM metadata (e.g., setuptools==70.3.0 in pip's bom.cdx.json).
+RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* \
+           /usr/local/lib/python3.12/ensurepip \
+           /usr/local/bin/pip*
 
 WORKDIR /app
 COPY --chown=eventflow:eventflow . /app
