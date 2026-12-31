@@ -97,21 +97,42 @@ resource "aws_iam_role_policy" "worker_ses" {
   policy = data.aws_iam_policy_document.worker_ses.json
 }
 
+locals {
+  msk_topic_arn = var.msk_cluster_arn != "" ? "${replace(var.msk_cluster_arn, ":cluster/", ":topic/")}/*" : ""
+  msk_group_arn = var.msk_cluster_arn != "" ? "${replace(var.msk_cluster_arn, ":cluster/", ":group/")}/*" : ""
+}
+
 data "aws_iam_policy_document" "worker_msk" {
   count = var.enable_msk_policy ? 1 : 0
 
   statement {
-    sid    = "MskConsume"
+    sid    = "MskClusterConnect"
     effect = "Allow"
     actions = [
       "kafka-cluster:Connect",
       "kafka-cluster:DescribeCluster",
+    ]
+    resources = [var.msk_cluster_arn]
+  }
+
+  statement {
+    sid    = "MskTopicRead"
+    effect = "Allow"
+    actions = [
       "kafka-cluster:DescribeTopic",
       "kafka-cluster:ReadData",
+    ]
+    resources = [local.msk_topic_arn]
+  }
+
+  statement {
+    sid    = "MskGroupConsume"
+    effect = "Allow"
+    actions = [
       "kafka-cluster:DescribeGroup",
       "kafka-cluster:AlterGroup",
     ]
-    resources = [var.msk_cluster_arn]
+    resources = [local.msk_group_arn]
   }
 }
 
@@ -134,15 +155,23 @@ data "aws_iam_policy_document" "relay_msk" {
   count = var.enable_msk_policy ? 1 : 0
 
   statement {
-    sid    = "MskProduce"
+    sid    = "MskClusterConnect"
     effect = "Allow"
     actions = [
       "kafka-cluster:Connect",
       "kafka-cluster:DescribeCluster",
+    ]
+    resources = [var.msk_cluster_arn]
+  }
+
+  statement {
+    sid    = "MskTopicProduce"
+    effect = "Allow"
+    actions = [
       "kafka-cluster:DescribeTopic",
       "kafka-cluster:WriteData",
     ]
-    resources = [var.msk_cluster_arn]
+    resources = [local.msk_topic_arn]
   }
 }
 
@@ -154,7 +183,8 @@ resource "aws_iam_role_policy" "relay_msk" {
   policy = data.aws_iam_policy_document.relay_msk[0].json
 }
 
-# 4. AWS Load Balancer Controller (minimal core permissions; replace with official versioned policy in Phase 14)
+# 4. AWS Load Balancer Controller (PARTIAL bootstrap policy only — NOT sufficient for live ALB creation).
+# Replace with the official AWS Load Balancer Controller versioned IAM policy JSON before deploying to EKS.
 resource "aws_iam_role" "alb_controller" {
   name               = "${var.name_prefix}-alb-controller-irsa"
   assume_role_policy = data.aws_iam_policy_document.irsa_trust["alb_controller"].json
@@ -241,6 +271,19 @@ data "aws_iam_policy_document" "external_secrets" {
       "secretsmanager:DescribeSecret",
     ]
     resources = var.secret_arns
+  }
+
+  dynamic "statement" {
+    for_each = var.kms_key_arn != null ? [1] : []
+    content {
+      sid    = "DecryptEventFlowSecretsWithKms"
+      effect = "Allow"
+      actions = [
+        "kms:Decrypt",
+        "kms:DescribeKey",
+      ]
+      resources = [var.kms_key_arn]
+    }
   }
 }
 

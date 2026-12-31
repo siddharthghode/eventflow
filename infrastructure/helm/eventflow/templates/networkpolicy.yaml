@@ -26,7 +26,14 @@ spec:
   policyTypes:
     - Ingress
   ingress:
-    - ports:
+    - {{- with .Values.networkPolicy.allowFrontendFromCidrs }}
+      from:
+        {{- range . }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+      ports:
         - protocol: TCP
           port: {{ .Values.frontend.service.port }}
 ---
@@ -51,6 +58,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
+        {{- range .Values.networkPolicy.allowBackendFromCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
       ports:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
@@ -82,4 +93,97 @@ spec:
           port: {{ .Values.config.OUTBOX_RELAY_METRICS_PORT | default 9101 | int }}
         - protocol: TCP
           port: {{ .Values.config.NOTIFICATION_WORKER_METRICS_PORT | default 9102 | int }}
+{{- if .Values.postgres.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-postgres-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "postgres" "context" .) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - backend
+                  - outbox-relay
+                  - notification-worker
+                  - migrate
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.service.port }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-redis-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "redis" "context" .) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - backend
+                  - notification-worker
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.service.port }}
+{{- end }}
+{{- if .Values.kafka.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-kafka-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "eventflow.componentLabels" (dict "name" "kafka" "context" .) | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app: kafka
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values:
+                  - outbox-relay
+                  - notification-worker
+                  - kafka-init
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: keda
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: {{ .Values.kafka.service.port }}
+{{- end }}
 {{- end }}

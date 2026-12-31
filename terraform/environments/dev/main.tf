@@ -137,6 +137,7 @@ module "iam" {
   enable_msk_policy              = var.enable_msk
   msk_cluster_arn                = var.enable_msk ? module.msk.cluster_arn : ""
   enable_external_secrets_policy = true
+  kms_key_arn                    = module.kms.key_arn
   secret_arns = compact(concat(
     module.secrets.secret_arns,
     [module.rds.master_user_secret_arn]

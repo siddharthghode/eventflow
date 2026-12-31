@@ -151,6 +151,12 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,
+    "NUM_PROXIES": int(os.getenv("DRF_NUM_PROXIES", "0")),
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_register": os.getenv("AUTH_REGISTER_RATE_LIMIT", "5/min").strip(),
+        "auth_token": os.getenv("AUTH_TOKEN_RATE_LIMIT", "10/min").strip(),
+        "auth_token_refresh": os.getenv("AUTH_REFRESH_RATE_LIMIT", "30/min").strip(),
+    },
 }
 
 SIMPLE_JWT = {

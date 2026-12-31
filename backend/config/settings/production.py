@@ -36,7 +36,7 @@ _enable_https = os.getenv("EVENTFLOW_ENABLE_HTTPS", "true").strip().lower() in {
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https") if _enable_https else None
 SECURE_SSL_REDIRECT = _enable_https and os.getenv("DJANGO_SECURE_SSL_REDIRECT", "false").strip().lower() in {"1", "true", "yes"}  # noqa: F405
 # Note: keep redirect exempt for Kubernetes probes and internal /metrics scrapes.
-SECURE_REDIRECT_EXEMPT = [r"^api/health/$", r"^metrics$"]
+SECURE_REDIRECT_EXEMPT = [r"^api/health/$", r"^api/livez/$", r"^metrics$"]
 
 SESSION_COOKIE_SECURE = _enable_https
 CSRF_COOKIE_SECURE = _enable_https

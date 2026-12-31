@@ -5,6 +5,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "backend" "context" .) | nindent 4 }}
+  {{- with .Values.backend.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: ClusterIP
   selector:
@@ -66,14 +70,18 @@ spec:
               import os, time, psycopg, redis
               while True:
                   try:
-                      with psycopg.connect(
+                      db_kwargs = dict(
                           dbname=os.environ["DATABASE_NAME"],
                           user=os.environ["DATABASE_USER"],
                           password=os.environ["DATABASE_PASSWORD"],
                           host=os.environ["DATABASE_HOST"],
                           port=os.environ["DATABASE_PORT"],
                           connect_timeout=3,
-                      ) as conn:
+                      )
+                      sslmode = os.getenv("DATABASE_SSLMODE", "").strip()
+                      if sslmode:
+                          db_kwargs["sslmode"] = sslmode
+                      with psycopg.connect(**db_kwargs) as conn:
                           with conn.cursor() as cur:
                               cur.execute("SELECT 1 FROM notifications_notificationdelivery LIMIT 1")
                       redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=2).ping()
@@ -132,7 +140,7 @@ spec:
             timeoutSeconds: {{ .Values.backend.probes.readiness.timeoutSeconds }}
           livenessProbe:
             httpGet:
-              path: /api/health/
+              path: /api/livez/
               port: {{ .Values.backend.service.port }}
               httpHeaders:
                 - name: Host

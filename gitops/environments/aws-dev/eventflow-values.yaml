@@ -67,6 +67,11 @@ backend:
     repository: REPLACE_WITH_ACCOUNT_ID.dkr.ecr.ap-south-1.amazonaws.com/eventflow-backend
     tag: "REPLACE_WITH_COMMIT_SHA"
     pullPolicy: IfNotPresent
+  service:
+    # Per-Service ALB target-group health check for /api -> backend:8000.
+    annotations:
+      alb.ingress.kubernetes.io/healthcheck-path: /api/health/
+      alb.ingress.kubernetes.io/success-codes: "200"
 
 outboxRelay:
   image:
@@ -86,6 +91,11 @@ frontend:
     tag: "REPLACE_WITH_COMMIT_SHA"
     pullPolicy: IfNotPresent
   replicas: 2
+  service:
+    # Per-Service ALB target-group health check for / -> frontend:8080.
+    annotations:
+      alb.ingress.kubernetes.io/healthcheck-path: /healthz
+      alb.ingress.kubernetes.io/success-codes: "200"
 
 # Least-privilege IRSA service accounts (SES send restricted to notificationWorker ONLY).
 serviceAccounts:
@@ -114,12 +124,18 @@ podDisruptionBudget:
   backend:
     minAvailable: 1
   notificationWorker:
-    minAvailable: 1
+    # Use maxUnavailable so node drains succeed when minReplicas is 1.
+    maxUnavailable: 1
   frontend:
     minAvailable: 1
 
 networkPolicy:
   enabled: true
+  # Allow ALB ENI traffic (target-type: ip) inside the VPC CIDR.
+  allowFrontendFromCidrs:
+    - "10.20.0.0/16"
+  allowBackendFromCidrs:
+    - "10.20.0.0/16"
 
 autoscaling:
   backend:
@@ -147,7 +163,7 @@ ingress:
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
     alb.ingress.kubernetes.io/ssl-redirect: "443"
     alb.ingress.kubernetes.io/certificate-arn: REPLACE_WITH_ACM_CERT_ARN
-    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    # Healthcheck paths are configured per Service above (/api/health/ for backend, /healthz for frontend).
     alb.ingress.kubernetes.io/healthcheck-interval-seconds: "30"
     alb.ingress.kubernetes.io/healthy-threshold-count: "2"
     alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"

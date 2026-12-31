@@ -25,6 +25,8 @@ spec:
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: wait-for-postgres
           image: {{ include "eventflow.image" .Values.backend.image | quote }}
@@ -41,14 +43,18 @@ spec:
               import os, time, psycopg
               while True:
                   try:
-                      with psycopg.connect(
+                      db_kwargs = dict(
                           dbname=os.environ["DATABASE_NAME"],
                           user=os.environ["DATABASE_USER"],
                           password=os.environ["DATABASE_PASSWORD"],
                           host=os.environ["DATABASE_HOST"],
                           port=os.environ["DATABASE_PORT"],
                           connect_timeout=3,
-                      ):
+                      )
+                      sslmode = os.getenv("DATABASE_SSLMODE", "").strip()
+                      if sslmode:
+                          db_kwargs["sslmode"] = sslmode
+                      with psycopg.connect(**db_kwargs):
                           print("PostgreSQL is ready.")
                           break
                   except Exception as exc:

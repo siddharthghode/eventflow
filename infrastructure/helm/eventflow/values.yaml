@@ -186,6 +186,7 @@ backend:
   replicas: 1
   service:
     port: 8000
+    annotations: {}
   terminationGracePeriodSeconds: 30
   resources:
     requests:
@@ -264,6 +265,7 @@ frontend:
   replicas: 1
   service:
     port: 8080
+    annotations: {}
   resources:
     requests:
       cpu: 25m
@@ -354,9 +356,13 @@ podDisruptionBudget:
   backend:
     minAvailable: 1
   notificationWorker:
-    minAvailable: 1
+    # Use maxUnavailable so node drains do not deadlock when minReplicas is 1.
+    maxUnavailable: 1
   frontend:
     minAvailable: 1
 
 networkPolicy:
   enabled: false
+  # Optional CIDRs allowed to reach frontend:8080 / backend:8000 (e.g., VPC CIDR for AWS ALB IP targets).
+  allowFrontendFromCidrs: []
+  allowBackendFromCidrs: []

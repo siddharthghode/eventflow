@@ -15,6 +15,10 @@ data:
         root /usr/share/nginx/html;
         index index.html;
 
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "same-origin" always;
+
         location = /healthz {
             access_log off;
             default_type text/plain;
@@ -47,6 +51,10 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "frontend" "context" .) | nindent 4 }}
+  {{- with .Values.frontend.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
   type: ClusterIP
   selector:
@@ -77,6 +85,8 @@ spec:
     metadata:
       labels:
         {{- include "eventflow.componentLabels" (dict "name" "frontend" "context" .) | nindent 8 }}
+      annotations:
+        checksum/nginx-config: {{ printf "%v:%v" .Values.frontend.service.port .Values.backend.service.port | sha256sum }}
     spec:
       securityContext:
         runAsNonRoot: true

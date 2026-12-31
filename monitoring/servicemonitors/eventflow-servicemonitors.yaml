@@ -17,6 +17,8 @@ spec:
       path: /metrics
       interval: 30s
       scrapeTimeout: 10s
+      # If METRICS_AUTH_TOKEN is enabled on the backend (e.g., AWS EKS), configure
+      # authorization.credentials pointing to a Secret in namespace "monitoring".
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor

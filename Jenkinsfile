@@ -77,11 +77,13 @@ pipeline {
                     set -euo pipefail
                     bash -n scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
                         scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-                        scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
+                        scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh \
+                        scripts/aws/*.sh load-tests/scripts/*.sh terraform/scripts/*.sh
                     if command -v shellcheck >/dev/null 2>&1; then
                         shellcheck -e SC1091 scripts/*.sh scripts/lib/*.sh scripts/cluster/*.sh \
                             scripts/docker/*.sh scripts/kubernetes/*.sh scripts/helm/*.sh \
-                            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh
+                            scripts/test/*.sh scripts/ci/*.sh scripts/gitops/*.sh scripts/monitoring/*.sh \
+                            scripts/aws/*.sh load-tests/scripts/*.sh terraform/scripts/*.sh
                     fi
                     docker compose config --quiet
                     kubectl kustomize infrastructure/kubernetes/base >/dev/null

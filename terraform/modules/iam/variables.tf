@@ -66,6 +66,12 @@ variable "secret_arns" {
   default     = []
 }
 
+variable "kms_key_arn" {
+  description = "Optional customer-managed KMS key ARN used to encrypt secrets read by External Secrets Operator."
+  type        = string
+  default     = null
+}
+
 variable "tags" {
   description = "Additional tags applied to IAM roles."
   type        = map(string)

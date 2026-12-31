@@ -25,9 +25,9 @@ Notification records start in `pending`. Creating a notification atomically stor
 
 ## Technology
 
-**Implemented:** Python 3.14, Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, GitHub Actions CI, Jenkins pipelines, Argo CD GitOps, Prometheus, Grafana, Alertmanager, Loki, Grafana Alloy, OpenTelemetry SDK, Terraform (`ap-south-1` AWS modules, validated offline only), React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
+**Implemented:** Python 3.12 (Docker/CI) / 3.14 (local), Django 6.0, Django REST Framework, PostgreSQL, psycopg 3, Simple JWT, drf-spectacular, Redis-compatible Redis/Valkey with redis-py, Apache Kafka with kafka-python, transactional outbox relay, notification workers (`console` and `boto3` Amazon SES providers), Gunicorn, Docker and Docker Compose, Kubernetes (Kind + Kustomize), Helm, HPA, KEDA, GitHub Actions CI, Jenkins pipelines, Argo CD GitOps, Prometheus, Grafana, Alertmanager, Loki, Grafana Alloy, OpenTelemetry SDK (W3C trace context propagation), Terraform (`ap-south-1` AWS modules; remote-state S3 bootstrap bucket previously provisioned, workload modules validated offline only), React 19, React Router 7, Vite 8, Tailwind CSS 4, and Vitest.
 
-**Planned later:** Grafana Tempo (trace backend for larger clusters), AWS provisioning & deployment (Phase 14: EKS, RDS, ElastiCache, optional MSK, IRSA, External Secrets), and Locust/Karpenter load testing (Phase 15).
+**Not yet implemented / planned later:** Kafka dead-letter queue (DLQ) topic (failed events are stored in PostgreSQL and manually requeued via `manage_outbox`), Grafana Tempo / OTLP trace exporter backend, live AWS EKS/RDS/ElastiCache/MSK/SES deployment (note: private EKS nodes require `enable_nat_gateway = true` or VPC endpoints), and Karpenter autoscaling.
 
 ## Architecture
 
@@ -279,8 +279,8 @@ All commands (including Kustomize, Compose, cluster stop/start, logs, load gener
 11. **Phase 10 — CI/CD (GitHub Actions and Jenkins):** completed and committed (`a0d1f9f`, GitHub Actions CI green).
 12. **Phase 11 — GitOps (Argo CD):** completed and committed (`7e9c2d7`).
 13. **Phase 12 — Observability (Prometheus, Grafana, Loki, Alloy, Alertmanager, OpenTelemetry):** completed and committed (`67ca66d`).
-14. **Phase 13 — Terraform & AWS Infrastructure:** completed and committed (`fd4e50b`, offline validation only).
-15. **Phase 14 — AWS Deployment & Cloud Security:** completed and committed (`da60e89`, local validation only; zero billable AWS resources created). See [docs/aws-deployment.md](docs/aws-deployment.md) and [docs/aws-security.md](docs/aws-security.md).
+14. **Phase 13 — Terraform & AWS Infrastructure:** completed and committed (`fd4e50b`; workload modules validated offline only, remote-state S3 bootstrap bucket was subsequently provisioned).
+15. **Phase 14 — AWS Deployment & Cloud Security:** completed and committed (`da60e89`, local validation only; no active EKS/RDS/ElastiCache/MSK resources). See [docs/aws-deployment.md](docs/aws-deployment.md) and [docs/aws-security.md](docs/aws-security.md).
 16. **Phase 15 — Load testing and performance optimization (Locust on local Kind):** implemented and verified locally (uncommitted for developer review); see [load-tests/README.md](load-tests/README.md) and [docs/progress.md](docs/progress.md).
 
 See [docs/progress.md](docs/progress.md) for verified status. Do not provision AWS resources without explicit approval and a cost review.

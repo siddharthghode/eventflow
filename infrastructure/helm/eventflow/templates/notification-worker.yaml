@@ -67,22 +67,35 @@ spec:
               from kafka import KafkaAdminClient
               while True:
                   try:
-                      with psycopg.connect(
+                      db_kwargs = dict(
                           dbname=os.environ["DATABASE_NAME"],
                           user=os.environ["DATABASE_USER"],
                           password=os.environ["DATABASE_PASSWORD"],
                           host=os.environ["DATABASE_HOST"],
                           port=os.environ["DATABASE_PORT"],
                           connect_timeout=3,
-                      ) as conn:
+                      )
+                      sslmode = os.getenv("DATABASE_SSLMODE", "").strip()
+                      if sslmode:
+                          db_kwargs["sslmode"] = sslmode
+                      with psycopg.connect(**db_kwargs) as conn:
                           with conn.cursor() as cur:
                               cur.execute("SELECT 1 FROM notifications_notificationdelivery LIMIT 1")
                       redis.from_url(os.environ["REDIS_URL"], socket_connect_timeout=2).ping()
-                      admin = KafkaAdminClient(
-                          bootstrap_servers=[os.environ["KAFKA_BOOTSTRAP_SERVERS"]],
-                          request_timeout_ms=3000,
-                          bootstrap_timeout_ms=3000,
-                      )
+                      kafka_kwargs = {
+                          "bootstrap_servers": [s.strip() for s in os.environ["KAFKA_BOOTSTRAP_SERVERS"].split(",") if s.strip()],
+                          "request_timeout_ms": 3000,
+                          "bootstrap_timeout_ms": 3000,
+                      }
+                      proto = os.getenv("KAFKA_SECURITY_PROTOCOL", "PLAINTEXT").strip().upper()
+                      if proto and proto != "PLAINTEXT":
+                          kafka_kwargs["security_protocol"] = proto
+                          mech = os.getenv("KAFKA_SASL_MECHANISM", "").strip().upper()
+                          if mech:
+                              kafka_kwargs["sasl_mechanism"] = mech
+                          if mech == "OAUTHBEARER":
+                              raise RuntimeError("OAUTHBEARER requires aws-msk-iam-sasl-signer-python before MSK readiness checks can succeed.")
+                      admin = KafkaAdminClient(**kafka_kwargs)
                       topics = admin.list_topics()
                       admin.close()
                       if os.environ["KAFKA_NOTIFICATION_TOPIC"] not in topics:

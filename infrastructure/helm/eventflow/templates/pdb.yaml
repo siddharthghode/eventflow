@@ -7,7 +7,11 @@ metadata:
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "backend" "context" .) | nindent 4 }}
 spec:
+  {{- if hasKey .Values.podDisruptionBudget.backend "maxUnavailable" }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.backend.maxUnavailable }}
+  {{- else }}
   minAvailable: {{ .Values.podDisruptionBudget.backend.minAvailable }}
+  {{- end }}
   selector:
     matchLabels:
       app: backend
@@ -20,7 +24,11 @@ metadata:
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "notification-worker" "context" .) | nindent 4 }}
 spec:
+  {{- if hasKey .Values.podDisruptionBudget.notificationWorker "maxUnavailable" }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.notificationWorker.maxUnavailable }}
+  {{- else }}
   minAvailable: {{ .Values.podDisruptionBudget.notificationWorker.minAvailable }}
+  {{- end }}
   selector:
     matchLabels:
       app: notification-worker
@@ -33,7 +41,11 @@ metadata:
   labels:
     {{- include "eventflow.componentLabels" (dict "name" "frontend" "context" .) | nindent 4 }}
 spec:
+  {{- if hasKey .Values.podDisruptionBudget.frontend "maxUnavailable" }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.frontend.maxUnavailable }}
+  {{- else }}
   minAvailable: {{ .Values.podDisruptionBudget.frontend.minAvailable }}
+  {{- end }}
   selector:
     matchLabels:
       app: frontend

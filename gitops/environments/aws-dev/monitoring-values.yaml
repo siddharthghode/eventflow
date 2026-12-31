@@ -56,6 +56,7 @@ grafana:
   service:
     type: ClusterIP
   admin:
+    # Must be created out-of-band or via External Secrets before installing kube-prometheus-stack on EKS.
     existingSecret: grafana-admin-credentials
     userKey: admin-user
     passwordKey: admin-password

@@ -87,6 +87,8 @@ resource "aws_route_table_association" "public" {
 }
 
 # Optional NAT Gateway(s). Disabled by default in dev to avoid ongoing hourly charges.
+# IMPORTANT: No VPC endpoints (ECR/S3/STS/Logs/Secrets Manager/SES) are provisioned here.
+# Private EKS worker nodes require enable_nat_gateway = true (or VPC endpoints) to pull images and reach AWS APIs.
 locals {
   nat_count = var.enable_nat_gateway ? (var.single_nat_gateway ? 1 : length(var.availability_zones)) : 0
 }

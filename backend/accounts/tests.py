@@ -1,7 +1,11 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APITestCase
+from rest_framework.throttling import ScopedRateThrottle
 
 from accounts.models import APIKey
 from tenants.models import Membership
@@ -150,3 +154,19 @@ class AccountAndAuthenticationTests(APITestCase):
         )
         self.assertEqual(keys.status_code, status.HTTP_404_NOT_FOUND)
         self.assertEqual(revoke.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_auth_token_endpoint_is_throttled(self):
+        cache.clear()
+        with patch.dict(ScopedRateThrottle.THROTTLE_RATES, {"auth_token": "2/min"}):
+            r1 = self.client.post("/api/auth/token/", {"username": "alice", "password": "wrong"}, format="json")
+            r2 = self.client.post("/api/auth/token/", {"username": "alice", "password": "wrong"}, format="json")
+            r3 = self.client.post("/api/auth/token/", {"username": "alice", "password": "wrong"}, format="json")
+        cache.clear()
+        self.assertEqual(r1.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(r2.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(r3.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+
+    def test_livez_endpoint_returns_ok_without_auth(self):
+        response = self.client.get("/api/livez/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), {"status": "ok"})

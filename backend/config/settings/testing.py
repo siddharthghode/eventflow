@@ -16,6 +16,14 @@ CACHES = {
         "LOCATION": "eventflow-tests",
     }
 }
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,  # noqa: F405
+    "DEFAULT_THROTTLE_RATES": {
+        "auth_register": "1000/min",
+        "auth_token": "1000/min",
+        "auth_token_refresh": "1000/min",
+    },
+}
 EMAIL_PROVIDER = "console"
 SES_FROM_EMAIL = "no-reply@example.test"
 OUTBOX_RELAY_METRICS_PORT = 0

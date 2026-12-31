@@ -27,6 +27,12 @@ from observability.metrics import metrics_view
 
 
 @require_GET
+def livez(request):
+    """Lightweight liveness probe (does not query external dependencies)."""
+    return JsonResponse({"status": "ok"}, status=200)
+
+
+@require_GET
 def health_check(request):
     database_status = "ok"
     try:
@@ -53,6 +59,7 @@ urlpatterns = [
     path("api/", include("accounts.urls")),
     path("api/tenants/", include("tenants.urls")),
     path("api/notifications/", include("notifications.urls")),
+    path("api/livez/", livez, name="livez"),
     path("api/health/", health_check, name="health"),
     path("metrics", metrics_view, name="metrics"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),

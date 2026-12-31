@@ -4,7 +4,7 @@
 
 - **Current phase:** Phase 15 — Load Testing and Performance Optimization (local Kind + Locust).
 - **Last verified completed phases:** Phases 0–14 completed and committed (`da60e89`).
-- **Phase 15 status:** Implemented and verified locally on `kind-eventflow` (uncommitted for developer review). **Zero AWS resources used**, no Karpenter installed, no new observability platforms added, no real emails sent, and zero persistent data deleted.
+- **Phase 15 status:** Implemented and verified locally on `kind-eventflow` (committed in `2db11f2`). No AWS EKS/RDS/ElastiCache/MSK resources used (only the Terraform remote-state S3 bootstrap bucket exists in `ap-south-1`), no Karpenter installed, no new observability platforms added, no real emails sent, and zero persistent data deleted.
 
 ## Phase 15 implementation
 
@@ -97,7 +97,7 @@
   - Frontend: `npm test` (**12/12 passed**) and `npm run build` (**196ms**) → **PASS**.
 - **Not executed locally (limitations):**
   - `tflint` and `checkov` are not installed locally (configured in GitHub Actions `terraform-validation` job).
-  - `terraform plan`/`apply` against AWS intentionally **not run** (Phase 13 is offline validation only).
+  - `terraform plan`/`apply` against AWS `environments/dev` intentionally **not run** during Phase 13 (remote-state S3 bootstrap bucket was provisioned separately afterwards; no EKS/RDS/ElastiCache/MSK workloads are active).
   - `kafka-python` needs `aws-msk-iam-sasl-signer-python` (or token provider) in Phase 14 before switching to MSK IAM auth.
 
 ## Phase 12 implementation
