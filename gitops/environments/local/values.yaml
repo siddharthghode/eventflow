@@ -9,7 +9,7 @@
 #   4. Argo CD detects the Git change and reconciles EventFlow automatically.
 
 config:
-  EVENTFLOW_DEPLOYED_COMMIT: "f144c6346e50"
+  EVENTFLOW_DEPLOYED_COMMIT: "56cbb5d79032"
   EMAIL_PROVIDER: "console"
   DJANGO_DEBUG: "false"
   NOTIFICATION_RATE_LIMIT: "60"
@@ -17,25 +17,25 @@ config:
 backend:
   image:
     repository: eventflow-backend
-    tag: "f144c6346e50"
+    tag: "56cbb5d79032"
     pullPolicy: IfNotPresent
 
 outboxRelay:
   image:
     repository: eventflow-backend
-    tag: "f144c6346e50"
+    tag: "56cbb5d79032"
     pullPolicy: IfNotPresent
 
 notificationWorker:
   image:
     repository: eventflow-backend
-    tag: "f144c6346e50"
+    tag: "56cbb5d79032"
     pullPolicy: IfNotPresent
 
 frontend:
   image:
     repository: eventflow-frontend
-    tag: "f144c6346e50"
+    tag: "56cbb5d79032"
     pullPolicy: IfNotPresent
 
 autoscaling:
