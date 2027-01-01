@@ -28,6 +28,19 @@ from prometheus_client import (
 
 logger = logging.getLogger(__name__)
 
+
+def ensure_prometheus_multiproc_dir() -> str:
+    """Ensure PROMETHEUS_MULTIPROC_DIR exists before metric files are initialized."""
+    multiproc_dir = os.getenv("PROMETHEUS_MULTIPROC_DIR", "").strip()
+    if multiproc_dir:
+        os.makedirs(multiproc_dir, exist_ok=True)
+    return multiproc_dir
+
+
+# Ensure the multiprocess directory exists before module-level metrics initialize mmap files
+# (e.g., when a Kubernetes emptyDir is mounted at /tmp and shadows the image directory).
+ensure_prometheus_multiproc_dir()
+
 # HTTP request metrics (Gunicorn multiprocess-safe)
 HTTP_REQUESTS_TOTAL = Counter(
     "eventflow_http_requests_total",
@@ -151,7 +164,7 @@ def classify_sql_operation(sql: str | None) -> str:
 
 def render_prometheus_metrics() -> bytes:
     """Render metrics safely across both single-process and Gunicorn multi-process modes."""
-    multiproc_dir = os.getenv("PROMETHEUS_MULTIPROC_DIR", "").strip()
+    multiproc_dir = ensure_prometheus_multiproc_dir()
     if multiproc_dir and os.path.isdir(multiproc_dir):
         registry = CollectorRegistry()
         multiprocess.MultiProcessCollector(registry)

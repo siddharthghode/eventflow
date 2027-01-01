@@ -153,6 +153,8 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: prometheus-multiproc
+              mountPath: /tmp/prometheus_multiproc
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: {{ .Values.security.readOnlyRootFilesystem }}
@@ -160,4 +162,6 @@ spec:
               drop: ["ALL"]
       volumes:
         - name: tmp
+          emptyDir: {}
+        - name: prometheus-multiproc
           emptyDir: {}

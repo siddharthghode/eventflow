@@ -13,6 +13,7 @@ from observability.logging import StructuredJsonFormatter
 from observability.metrics import (
     NOTIFICATIONS_CREATED_TOTAL,
     classify_sql_operation,
+    ensure_prometheus_multiproc_dir,
     render_prometheus_metrics,
 )
 from observability.tracing import (
@@ -126,3 +127,23 @@ class ObservabilityTests(SimpleTestCase):
                 # Empty directory still renders cleanly via MultiProcessCollector.
                 data = render_prometheus_metrics()
                 self.assertIsInstance(data, bytes)
+
+    def test_ensure_prometheus_multiproc_dir_creates_missing_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_dir = os.path.join(tmpdir, "nested", "prometheus_multiproc")
+            self.assertFalse(os.path.exists(missing_dir))
+            with patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": missing_dir}):
+                result = ensure_prometheus_multiproc_dir()
+                self.assertEqual(result, missing_dir)
+                self.assertTrue(os.path.isdir(missing_dir))
+                # Calling again on an existing directory succeeds safely.
+                self.assertEqual(ensure_prometheus_multiproc_dir(), missing_dir)
+                # Rendering against the newly created directory succeeds cleanly.
+                self.assertIsInstance(render_prometheus_metrics(), bytes)
+
+    def test_ensure_prometheus_multiproc_dir_noop_when_unset_or_blank(self):
+        with patch.dict(os.environ, {"PROMETHEUS_MULTIPROC_DIR": "   "}):
+            self.assertEqual(ensure_prometheus_multiproc_dir(), "")
+        env_without = {k: v for k, v in os.environ.items() if k != "PROMETHEUS_MULTIPROC_DIR"}
+        with patch.dict(os.environ, env_without, clear=True):
+            self.assertEqual(ensure_prometheus_multiproc_dir(), "")
